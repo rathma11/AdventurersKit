@@ -63,6 +63,8 @@ end
 local function ZoneFocusOff(silent)
     local zf = QuestFocusDB.zoneFocus
     if not zf then return end
+    -- a (vissza)kovetes a kijeloles hookjait is kivaltja (CoreSelection.lua): az nem kattintas
+    NS.trackSuppressUntil = GetTime() + 2
     local log = LogQuests()
     for qid in pairs(zf.removed or {}) do
         if log[qid] and not IsTracked(qid, log[qid].index) then Track(qid, log[qid].index) end
@@ -79,6 +81,7 @@ local function ZoneFocusOn()
     if QuestFocusDB.zoneFocus then ZoneFocusOff(true) end
     local zone = GetRealZoneText and GetRealZoneText() or GetZoneText()
     local zf = { zone = zone, removed = {}, added = {} }
+    NS.trackSuppressUntil = GetTime() + 2 -- (lasd ZoneFocusOff)
     local kept, hidden = 0, 0
     for qid, e in pairs(LogQuests()) do
         local inZone = (e.header == zone) or (qid == state.questId)
@@ -145,6 +148,13 @@ local function QuestsHere(zone)
 end
 
 local function MaybeAskZone()
+    -- dungeonban (instance) nincs zona fokusz kerdes / valtas: a dungeon questjei nem tunhetnek el;
+    -- helyette a dungeon mod ajanlata (PlannerPrepInside.lua)
+    if IsInInstance and IsInInstance() then
+        NS.Debug("zone", "in an instance: no zone focus question or switch")
+        if NS.MaybeAskDungeonMode then NS.MaybeAskDungeonMode() end
+        return
+    end
     local zone = GetRealZoneText and GetRealZoneText() or GetZoneText()
     if not zone or zone == "" then return end
     local zf = QuestFocusDB.zoneFocus
@@ -207,3 +217,4 @@ end)
 
 -- belso exportok a tobbi core fajlnak
 NS.C.ToggleZoneFocus = ToggleZoneFocus
+NS.ZoneFocusOff = ZoneFocusOff

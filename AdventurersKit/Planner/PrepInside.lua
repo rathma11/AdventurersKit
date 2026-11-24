@@ -588,11 +588,93 @@ NS.PrepInsideReset = function()
     lastBody = nil
 end
 
+---------------------------------------------------------------------------
+-- Dungeonba lepve (prep mod nelkul, vagy masik dungeon prepje kozben): ajanlat, hogy valtson-e
+-- dungeon modra erre a dungeonra. A zona fokusz kerdes / valtas helyett (Core\ZoneFocus.lua):
+-- az a dungeon questjeit elrejtette volna. Belepesenkent egyszer, harcban a harc utan.
+---------------------------------------------------------------------------
+local askedEntry, askPending = nil, false
+
+-- A jelenlegi instance-hoz illo dungeon neve (a pontos nev-egyezes elol)
+local function InstanceDungeon()
+    if not (IsInInstance and IsInInstance()) then return end
+    local iname = GetInstanceInfo()
+    local best
+    for _, n in ipairs(NS.DungeonNames and NS.DungeonNames() or {}) do
+        if InstanceMatches(n) then
+            if Norm(n:match("^(.-):") or n) == Norm(iname) then return n end
+            best = best or n
+        end
+    end
+    return best
+end
+NS.PrepInstanceDungeon = InstanceDungeon
+
+StaticPopupDialogs["QUESTFOCUS_DUNGEONMODE"] = {
+    text = L["Adventurer's Kit: you are in |cffffff00%s|r (%d of its quests in your log).\nSwitch to dungeon mode? The panel lists its quests and objectives in boss order."],
+    button1 = L["Dungeon mode"],
+    button2 = L["Not now"],
+    button3 = L["Don't ask again"],
+    OnAccept = function(self, data)
+        local name = data or askedEntry
+        if not name then return end
+        -- a zona fokusz elrejtene a dungeon questjeit a trackerbol: kikapcsoljuk (visszahozza oket)
+        if QuestFocusDB.zoneFocus and NS.ZoneFocusOff then NS.ZoneFocusOff(true) end
+        NS.StartPrep(name)
+    end,
+    OnAlt = function()
+        QuestFocusDB.noDungeonModeAsk = true
+        NS.Print(L["Dungeon mode question turned off. Start it by hand: the dungeon list, or /ak dungeon <name>."])
+    end,
+    timeout = 60,
+    whileDead = false,
+    hideOnEscape = true,
+    preferredIndex = 3,
+}
+
+NS.MaybeAskDungeonMode = function()
+    if QuestFocusDB.noDungeonModeAsk then return end
+    local name = InstanceDungeon()
+    if not name then
+        NS.Debug("prep", "in an instance, but no known dungeon matches it")
+        return
+    end
+    -- mar erre a dungeonra fut a prep mod: a beluli fazis kezeli
+    if NS.PrepActive and NS.PrepActive() == name then return end
+    if askedEntry == name then return end
+    if InCombatLockdown() then
+        NS.Debug("prep", "entered %s: in combat, offer dungeon mode after combat", name)
+        askPending = true
+        return
+    end
+    askedEntry, askPending = name, false
+    local n = 0
+    local e = NS.CollectDungeon and NS.CollectDungeon(name)
+    for _, d in ipairs(e and e.quests or {}) do if d.inLog then n = n + 1 end end
+    NS.Debug("prep", "entered %s (%d quests in log): offer dungeon mode", name, n)
+    StaticPopup_Hide("QUESTFOCUS_ZONEFOCUS")
+    StaticPopup_Hide("QUESTFOCUS_ZONESWITCH")
+    StaticPopup_Show("QUESTFOCUS_DUNGEONMODE", name, n, name)
+end
+
 local ev = CreateFrame("Frame")
 ev:RegisterEvent("PLAYER_ENTERING_WORLD")
 ev:RegisterEvent("ZONE_CHANGED_NEW_AREA")
-ev:SetScript("OnEvent", function()
-    C_Timer.After(1, function() if NS.PrepCheckInside then NS.PrepCheckInside() end end)
+ev:RegisterEvent("PLAYER_REGEN_ENABLED")
+ev:SetScript("OnEvent", function(_, event)
+    if event == "PLAYER_REGEN_ENABLED" then
+        if askPending then askPending = false; NS.MaybeAskDungeonMode() end
+        return
+    end
+    C_Timer.After(1, function()
+        if NS.PrepCheckInside then NS.PrepCheckInside() end
+        if IsInInstance and IsInInstance() then
+            if QuestFocusDB then NS.MaybeAskDungeonMode() end
+        else
+            askedEntry, askPending = nil, false -- kovetkezo belepeskor ujra kerdez
+            StaticPopup_Hide("QUESTFOCUS_DUNGEONMODE")
+        end
+    end)
 end)
 
 -- harcon kivul 2 mp-enkent (a quest log valtozast is az OnQuestChange hozza)

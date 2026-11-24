@@ -113,6 +113,8 @@ local function Build()
         local target = d.name or QName(d.qid, q)
         local r = byQid[step]
         if r then
+            -- a lepes mar sima sorkent szerepel (logban / felveheto dungeon quest): nincs chainFor
+            r.chainFor = r.chainFor or {}
             r.chainFor[#r.chainFor + 1] = target
             return true
         end

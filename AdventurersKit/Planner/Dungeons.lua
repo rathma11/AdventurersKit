@@ -86,6 +86,8 @@ local function DungeonQuestIds(name)
     end
     return dungeonQuestIds[name] or {}
 end
+-- (tesztekhez: a gyorsitotar ujraepitese, ha a hamis Questie adat valtozott)
+NS.ResetDungeonQuestIds = function() dungeonQuestIds = nil end
 
 -- Csak targyrol indul (nincs NPC / targy quest adoja), pl. a VanCleef-tol lootolt level
 local function StartsFromItemOnly(q)

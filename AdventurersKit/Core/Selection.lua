@@ -227,6 +227,8 @@ local function InstallHooks()
     acc:SetScript("OnEvent", function() acceptedAt = GetTime() end)
     local function OnTracked(questId, index)
         if GetTime() - acceptedAt < 2 or InCombatLockdown() then return end
+        -- a zona fokusz (Core\ZoneFocus.lua) maga kovet / enged el questeket: az nem kattintas
+        if NS.trackSuppressUntil and GetTime() < NS.trackSuppressUntil then return end
         if index then
             SelectByLogIndex(index, true)
         elseif questId and questId ~= 0 and questId ~= state.questId then

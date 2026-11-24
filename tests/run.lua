@@ -504,6 +504,74 @@ test("dungeon prep: start, auto-select blocked, abort restores", function()
     eq(NS.state.questId, 102, "/ak dungeon off restores the quest")
 end)
 
+-- 0.11.2: a dungeon quest that is both a plain row (pickup) and the chain step of another dungeon
+-- quest crashed the prep list ("attempt to get length of field 'chainFor'"), so nothing showed
+test("dungeon prep: a chain step that is also a dungeon quest row (chainFor nil)", function()
+    local DB = Q.modules.QuestieDB
+    local AQ = Q.modules.AvailableQuests
+    Q.NPC(962, "Chain Giver", 12, { { 46, 46 } })
+    Q.Quest({ id = 2201, name = "Chain Start", zone = 1581, starter = 962, finisher = 962 })
+    Q.Quest({ id = 2202, name = "Chain End", zone = 1581, starter = 962, finisher = 962 }).preQuestSingle = { 2201 }
+    local oldPtrs, oldAvail = DB.QuestPointers, AQ.__availableQuests
+    DB.QuestPointers = { [2201] = true, [2202] = true }
+    AQ.__availableQuests = { [2201] = true }
+    if NS.state.questId then NS.C.ClearQuest() end
+    local errs = #W.errors
+    local ok, err = pcall(NS.StartPrep, "The Deadmines")
+    check(ok, "StartPrep does not error: " .. tostring(err))
+    W.Advance(2)
+    eq(#W.errors, errs, "no Lua error in the prep handlers")
+    local rows = NS.PrepRows()
+    local seen = {}
+    for _, r in ipairs(rows) do if r.qid then seen[r.qid] = (seen[r.qid] or 0) + 1 end end
+    eq(seen[2201], 1, "the shared step is one row")
+    NS.StopPrep(true)
+    DB.QuestPointers, AQ.__availableQuests = oldPtrs, oldAvail
+    NS.ResetDungeonQuestIds()
+end)
+
+-- 0.11.2: entering a dungeon must not switch / keep zone focus hiding its quests; it offers dungeon
+-- mode instead, and the zone focus re-tracking (AddQuestWatch hooks) must not end the prep as a "click"
+test("dungeon entry: offer dungeon mode, no zone focus switch, tracking is not a click", function()
+    if NS.PrepActive() then NS.StopPrep(true) end
+    local shown = {}
+    local oldShow = StaticPopup_Show
+    StaticPopup_Show = function(which, a1, a2, data) shown[#shown + 1] = { which = which, a1 = a1, data = data } end
+    QuestFocusDB.noDungeonModeAsk = nil
+    QuestFocusDB.zoneFocus = { zone = "Stranglethorn Vale", removed = { [102] = true }, added = {} }
+    W.instance = { name = "The Deadmines", type = "party", instanceID = 36 }
+    W.Fire("PLAYER_ENTERING_WORLD", false, false)
+    W.Fire("ZONE_CHANGED_NEW_AREA")
+    W.Advance(3)
+    eq(QuestFocusDB.zoneFocus and QuestFocusDB.zoneFocus.zone, "Stranglethorn Vale", "zone focus not switched to the dungeon")
+    local offer
+    for _, s in ipairs(shown) do
+        check(s.which ~= "QUESTFOCUS_ZONESWITCH" and s.which ~= "QUESTFOCUS_ZONEFOCUS", "no zone focus question inside: " .. s.which)
+        if s.which == "QUESTFOCUS_DUNGEONMODE" then offer = s end
+    end
+    check(offer, "dungeon mode offered")
+    eq(offer and offer.data, "The Deadmines", "...for this dungeon")
+    local n = #shown
+    W.Fire("ZONE_CHANGED_NEW_AREA")
+    W.Advance(3)
+    eq(#shown, n, "asked once per entry")
+    -- accept: zone focus off (its re-tracking is no click), prep on, inside phase
+    StaticPopupDialogs.QUESTFOCUS_DUNGEONMODE.OnAccept(nil, offer and offer.data)
+    eq(QuestFocusDB.zoneFocus, nil, "zone focus turned off")
+    AddQuestWatch(1)
+    if C_QuestLog and C_QuestLog.AddQuestWatch then C_QuestLog.AddQuestWatch(102) end
+    W.Advance(1)
+    eq(NS.PrepActive(), "The Deadmines", "prep still on after zone focus re-tracking")
+    check(NS.PrepIsInside(), "inside phase on")
+    NS.StopPrep(true)
+    W.instance = nil
+    W.Fire("PLAYER_ENTERING_WORLD", false, false)
+    W.Advance(3)
+    StaticPopup_Show = oldShow
+    NS.trackSuppressUntil = nil
+    NS.ResetDungeonQuestIds()
+end)
+
 -- Regression (0.7.2): the suggestion view's own refreshers (its 3 s OnUpdate, the
 -- QUEST_LOG_UPDATE re-scan in Planner\Events.lua) drew "What next?" over the prep list.
 test("dungeon prep: suggestion view stays hidden while prepping", function()

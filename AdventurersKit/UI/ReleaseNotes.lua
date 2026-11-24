@@ -6,6 +6,15 @@ local L = NS.L
 -- A legfelso bejegyzes a kovetkezo kiadas. Csak jatekosnak szolo valtozasok, a felhasznalo jovahagyasaval;
 -- a kiadas elotti 0.x fejlesztoi verziok nem szerepelnek (az elso nyilvanos: 0.10.0 beta).
 local NOTES = {
+    { version = "0.11.2", date = "", items = {
+        "Entering a dungeon no longer switches zone focus (it hid the dungeon's quests from the tracker). Instead a "
+            .. "question offers dungeon mode for that dungeon: the panel lists its quests and objectives in boss "
+            .. "order (zone focus is turned off then, so your quests come back). Off switch: Options > Route & "
+            .. "progress > Dungeon prep.",
+        "Fixed: dungeon prep could show an empty panel (and \"What next\") when a quest chain step was also one of "
+            .. "the dungeon's own quests, and zone focus re-tracking quests ended dungeon prep as if you had clicked "
+            .. "a quest.",
+    } },
     { version = "0.11.1", date = "2026-11-21", items = {
         "Options > Debug: an Enable all button before Copy all turns on the log of every section (when all are on, "
             .. "it reads Disable all and turns them off). Same as /ak debug all on | off.",
