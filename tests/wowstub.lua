@@ -310,6 +310,7 @@ def("min", math.min)
 def("max", math.max)
 def("sqrt", math.sqrt)
 def("issecretvalue", nil)
+def("canaccessvalue", nil)
 def("print", function(...)
     local t = {}
     for i = 1, select("#", ...) do t[#t + 1] = tostring((select(i, ...))) end
@@ -726,7 +727,7 @@ def("ForeverDungeonJournal", nil)
 -- Strict-ish _G: unknown reads and new writes are recorded
 ---------------------------------------------------------------------------
 local OPTIONAL_NIL = { TomTom = true, Bagnon = true, ForeverDungeonJournal = true, ForeverDungeonJournal_NS = true,
-    issecretvalue = true,
+    issecretvalue = true, canaccessvalue = true,
     QuestieLoader = true, Questie = true, QuestFocusDB = true, QuestFocusNS = true, BagBrother = true,
     ElvUI = true, AdiBags = true, ArkInventory = true, C_PartyInfo = true }
 setmetatable(G, {

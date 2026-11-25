@@ -22,7 +22,7 @@ local function TargetLines(out)
     out[#out + 1] = (L["Nameplate mode: %s"]):format(NameplatesUsable() and L["on"] or L["off (V key)"])
     out[#out + 1] = (L["Wanted mobs: %s"]):format(#names > 0 and table.concat(names, ", ") or "-")
     out[#out + 1] = (L["Picked: %s"]):format(u == "busy" and L["all taken"] or
-        (u and ((UnitName(u) or "?") .. " (" .. u .. ")") or L["none (fallback by name)"]))
+        (u and ((NS.SafeUnitName(u) or "?") .. " (" .. u .. ")") or L["none (fallback by name)"]))
     -- Ping mod (ask / on / off, csapatban a valasz) es a mostani target: a "nem pingelt" /
     -- "nem targetelt" bejelentesek ebbol azonnal olvashatok
     local pm = NS.PingMode and NS.PingMode() or "?"
@@ -34,7 +34,7 @@ local function TargetLines(out)
     -- miert van / nincs ping sor a mostani macroban (Targeting.lua: BuildMacroBody)
     out[#out + 1] = (L["Ping in the macro: %s"]):format(state.pingWhy or "-")
     if UnitExists("target") then
-        out[#out + 1] = (L["Target: %s  dead=%s tapped=%s attackable=%s isPick=%s"]):format(UnitName("target") or "?",
+        out[#out + 1] = (L["Target: %s  dead=%s tapped=%s attackable=%s isPick=%s"]):format(NS.SafeUnitName("target") or "?",
             tostring(UnitIsDead("target")), tostring(TapDenied("target")), tostring(UnitCanAttack("player", "target")),
             tostring(u ~= nil and u ~= "busy" and UnitIsUnit(u, "target") or false))
     else
@@ -47,9 +47,9 @@ local function TargetLines(out)
     local any
     for i = 1, 40 do
         local nu = "nameplate" .. i
-        if UnitExists(nu) and targetNames[UnitName(nu) or ""] then
+        if UnitExists(nu) and targetNames[NS.SafeUnitName(nu) or ""] then
             any = true
-            out[#out + 1] = (L["  %s: %s  dead=%s tapped=%s attackable=%s inCombat=%s"]):format(nu, UnitName(nu),
+            out[#out + 1] = (L["  %s: %s  dead=%s tapped=%s attackable=%s inCombat=%s"]):format(nu, NS.SafeUnitName(nu),
                 tostring(UnitIsDead(nu)), tostring(TapDenied(nu)), tostring(UnitCanAttack("player", nu)),
                 tostring(UnitAffectingCombat(nu)))
         end

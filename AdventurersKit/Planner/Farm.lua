@@ -304,7 +304,7 @@ end
 -- Kill: "X dies, you gain N experience" (CHAT_MSG_COMBAT_XP_GAIN; a combat log tiltott, mint a Pace.lua-ban)
 function F.OnKillMsg(msg)
     local fd = DB()
-    if not (fd and fd.running) or fd.paused or type(msg) ~= "string" then return end
+    if not (fd and fd.running) or fd.paused or type(msg) ~= "string" or NS.IsSecret(msg) then return end
     local name = msg:match("^(.-) dies")
     if not name or name == "" then NS.Debug("farm", "xp line, not a kill: %s", msg) return end
     NS.Debug("farm", "kill %s: %s", name, msg)

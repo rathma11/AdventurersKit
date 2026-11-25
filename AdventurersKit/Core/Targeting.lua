@@ -39,7 +39,7 @@ local function TapDenied(unit)
 end
 
 local function GoodQuestUnit(unit)
-    return unit and UnitExists(unit) and targetNames[UnitName(unit) or ""]
+    return unit and UnitExists(unit) and targetNames[NS.SafeUnitName(unit) or ""]
         and not UnitIsDead(unit) and UnitCanAttack("player", unit) and not TapDenied(unit)
 end
 
@@ -55,7 +55,7 @@ local function PickNameplate()
             elseif GoodQuestUnit(unit) then
                 if UnitIsUnit(unit, "target") then pick = unit break end -- marad a mostani
                 if not UnitAffectingCombat(unit) then idle = idle or unit else pick = pick or unit end
-            elseif unit and UnitExists(unit) and targetNames[UnitName(unit) or ""] then
+            elseif unit and UnitExists(unit) and targetNames[NS.SafeUnitName(unit) or ""] then
                 seenBad = true -- latszik quest mob, de halott vagy mas tapolta
             end
         end
@@ -66,7 +66,7 @@ local function PickNameplate()
     if state.pick ~= pick then
         if NS.DebugOn("target") then
             NS.Debug("target", "pick %s -> %s%s", tostring(state.pick), tostring(pick),
-                (pick and pick ~= "busy") and (" (" .. tostring(UnitName(pick)) .. (UnitIsUnit(pick, "target") and ", current target"
+                (pick and pick ~= "busy") and (" (" .. tostring(NS.SafeUnitName(pick)) .. (UnitIsUnit(pick, "target") and ", current target"
                     or UnitAffectingCombat(pick) and ", in combat" or ", idle") .. ")")
                     or pick == "busy" and " (every visible quest mob is dead or tapped)" or " (no quest mob nameplate)")
         end
@@ -204,7 +204,7 @@ local function BuildMacroBody(objectives, onlyIndex)
     -- A kivalasztott nameplate mob neve megy elore: ha a /target nameplateN nem talal
     -- (a token elavult, vagy a kliens nem fogadja el), a [noexists] sor eloszor ot keresi.
     -- A tobbi a quest sorrendjeben; ami nem fer a 255 karakterbe, az marad ki (a vegerol).
-    local pickName = pick and pick ~= "busy" and UnitExists(pick) and UnitName(pick)
+    local pickName = pick and pick ~= "busy" and UnitExists(pick) and NS.SafeUnitName(pick)
     if pickName and targetNames[pickName] then
         for i, name in ipairs(names) do
             if name == pickName then table.remove(names, i) break end

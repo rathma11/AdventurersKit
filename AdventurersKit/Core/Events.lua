@@ -93,7 +93,7 @@ local function ScheduleMacroRebuild(why)
     state.targetRebuildPending = true
     if NS.DebugOn("target") then
         NS.Debug("target", "rebuild in 0.5 s: %s (target: %s)", why or "?",
-            UnitExists("target") and tostring(UnitName("target")) or "none")
+            UnitExists("target") and tostring(NS.SafeUnitName("target")) or "none")
     end
     C_Timer.After(0.5, function()
         state.targetRebuildPending = nil
@@ -119,7 +119,7 @@ QF:SetScript("OnEvent", function(self, event, arg1)
         end
         return
     elseif event == "PLAYER_TARGET_CHANGED" then
-        if UnitExists("target") and targetNames[UnitName("target") or ""] and TapDenied("target")
+        if UnitExists("target") and targetNames[NS.SafeUnitName("target") or ""] and TapDenied("target")
             and not UnitIsDead("target") and UIErrorsFrame then
             UIErrorsFrame:AddMessage(L["AKit: this mob is already tapped by someone else"], 1, 0.3, 0.3)
         end

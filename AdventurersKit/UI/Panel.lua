@@ -505,7 +505,7 @@ local function FooterText()
         if u == "busy" then
             mob = L["|cffff9933Nearby mobs are taken|r"]
         elseif u and UnitExists(u) then
-            mob = (L["|cff33ff99Target:|r %s"]):format(UnitName(u) or "?")
+            mob = (L["|cff33ff99Target:|r %s"]):format(NS.SafeUnitName(u) or "?")
         else
             mob = L["No mob nearby"]
         end
@@ -518,7 +518,7 @@ local function FooterText()
     if u == "busy" then
         return L["|cffff9933Nearby mobs are taken|r (tapped / dead)"]
     elseif u and UnitExists(u) then
-        return (L["|cff33ff99Target:|r %s"]):format(UnitName(u) or "?")
+        return (L["|cff33ff99Target:|r %s"]):format(NS.SafeUnitName(u) or "?")
     elseif InCombatLockdown() then
         return L["In combat: targeting by name"]
     end

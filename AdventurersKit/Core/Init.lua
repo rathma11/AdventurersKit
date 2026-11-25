@@ -149,6 +149,35 @@ NS.UsePing = function()
     return NS.pingSession == true
 end
 
+---------------------------------------------------------------------------
+-- "Secret" ertekek: a kliens nehol (battleground ellenseges jatekosai, korlatozott combat)
+-- titkos erteket ad vissza nev / GUID helyett. Ezzel tablat indexelni vagy osszehasonlitani
+-- hibat dob ("cannot be indexed with secret keys"), ezert ilyenkor nil-t adunk.
+---------------------------------------------------------------------------
+local function IsSecret(v)
+    if v == nil then return false end
+    if issecretvalue then
+        local ok, s = pcall(issecretvalue, v)
+        if ok and s then return true end
+    end
+    if canaccessvalue then
+        local ok, a = pcall(canaccessvalue, v)
+        if ok and a == false then return true end
+    end
+    return false
+end
+NS.IsSecret = IsSecret
+NS.SafeUnitName = function(unit)
+    local n = UnitName(unit)
+    if IsSecret(n) then return nil end
+    return n
+end
+NS.SafeUnitGUID = function(unit)
+    local g = UnitGUID(unit)
+    if IsSecret(g) then return nil end
+    return g
+end
+
 -- belso exportok a tobbi core fajlnak
 NS.C = NS.C or {}
 NS.C.ICON_FALLBACK, NS.C.ICON_HUNT, NS.C.ICON_IDLE, NS.C.ICON_TURNIN, NS.C.MACRO_MAX, NS.C.MACRO_NAME, NS.C.Print, NS.C.QF = ICON_FALLBACK, ICON_HUNT, ICON_IDLE, ICON_TURNIN, MACRO_MAX, MACRO_NAME, Print, QF

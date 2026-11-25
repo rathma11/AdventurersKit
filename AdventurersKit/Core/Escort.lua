@@ -169,7 +169,7 @@ local warned = false
 local iconDone = {} -- GUID -> true: mar tettunk ra ikont (nem tesszuk ujra, ha leveszed)
 
 local function NpcIdOf(unit)
-    local guid = UnitGUID(unit)
+    local guid = NS.SafeUnitGUID(unit)
     if not guid then return end
     local kind, _, _, _, _, id = strsplit("-", guid)
     if kind == "Creature" or kind == "Vehicle" then return tonumber(id) end
@@ -182,7 +182,7 @@ local function IsEscortUnit(unit, info)
     if UnitCanAttack and UnitCanAttack("player", unit) then return false end
     local id = NpcIdOf(unit)
     if info.npcId and id then return id == info.npcId end
-    return UnitName(unit) == info.name
+    return NS.SafeUnitName(unit) == info.name
 end
 
 local function CanMark()
@@ -195,13 +195,13 @@ end
 
 local function TryMark(unit)
     if QuestFocusDB and QuestFocusDB.noEscortIcon then return end
-    local guid = UnitGUID(unit)
+    local guid = NS.SafeUnitGUID(unit)
     if not guid or iconDone[guid] then return end
     if GetRaidTargetIndex(unit) then iconDone[guid] = true return end -- mar van rajta ikon
     if not CanMark() then NS.Debug("escort", "no star icon: not raid leader / assistant") return end
     if pcall(SetRaidTarget, unit, ICON_STAR) then
         iconDone[guid] = true
-        NS.Debug("escort", "star icon on %s (%s)", tostring(UnitName(unit)), unit)
+        NS.Debug("escort", "star icon on %s (%s)", tostring(NS.SafeUnitName(unit)), unit)
     end
 end
 
@@ -210,9 +210,9 @@ local function Observe(unit, info)
     local hp, max = UnitHealth(unit), UnitHealthMax(unit)
     if max and max > 0 then live.hp = math.floor(hp / max * 100 + 0.5) end
     live.dead = UnitIsDead(unit) and true or false
-    live.seen, live.guid, live.unitName = GetTime(), UnitGUID(unit), UnitName(unit)
+    live.seen, live.guid, live.unitName = GetTime(), NS.SafeUnitGUID(unit), NS.SafeUnitName(unit)
     local tt = unit .. "target"
-    live.attacker = (UnitExists(tt) and UnitCanAttack("player", tt) and not UnitIsDead(tt)) and UnitName(tt) or nil
+    live.attacker = (UnitExists(tt) and UnitCanAttack("player", tt) and not UnitIsDead(tt)) and NS.SafeUnitName(tt) or nil
     TryMark(unit)
     return true
 end

@@ -21,7 +21,7 @@ OnEvent = function(_, event, arg1)
     if event == "CHAT_MSG_COMBAT_XP_GAIN" then
         -- Csak a kill XP szamit (quest leadas / felfedezes XP nem): a szoveg "dies"-t tartalmaz
         pcall(function()
-            if type(arg1) == "string" and arg1:find(" dies", 1, true) then
+            if type(arg1) == "string" and not NS.IsSecret(arg1) and arg1:find(" dies", 1, true) then
                 RecordKill("xp" .. GetTime(), arg1:match("^(.-) dies"))
             end
         end)

@@ -876,6 +876,36 @@ test("macro ping: a living untapped quest target is pinged even when its namepla
     W.units.target = nil
 end)
 
+test("secret unit names / GUIDs (battleground enemy players) never index a table", function()
+    W.Advance(1)
+    W.cvars.nameplateShowEnemies = "1"
+    NS.SelectQuest(100, "Kobold Camp Cleanup", false, true)
+    -- the client's secret value: issecretvalue says so, and indexing targetNames with it throws
+    local SECRET = setmetatable({}, { __tostring = function() return "<secret>" end })
+    rawset(_G, "issecretvalue", function(v) return v == SECRET end)
+    local tn = NS.C.targetNames
+    local oldMt = getmetatable(tn)
+    setmetatable(tn, { __index = function(_, k)
+        if k == SECRET then error("attempted to index a table that cannot be indexed with secret keys") end
+    end })
+    W.units.nameplate1 = { name = SECRET, guid = SECRET, hostile = true }
+    W.units.target = { name = SECRET, guid = SECRET, hostile = true }
+    local ok, err = pcall(NS.C.PickNameplate)
+    check(ok, "PickNameplate with a secret plate name: " .. tostring(err))
+    ok, err = pcall(W.Fire, "PLAYER_TARGET_CHANGED")
+    check(ok, "PLAYER_TARGET_CHANGED with a secret target name: " .. tostring(err))
+    ok, err = pcall(NS.C.BuildMacroBody, NS.state.objectives, nil)
+    check(ok, "macro build with a secret target: " .. tostring(err))
+    ok, err = pcall(NS.C.DebugLines)
+    check(ok, "debug lines with secret names: " .. tostring(err))
+    check(NS.SafeUnitName("target") == nil and NS.SafeUnitGUID("target") == nil, "safe getters return nil")
+    W.Advance(1)
+    setmetatable(tn, oldMt)
+    rawset(_G, "issecretvalue", nil)
+    W.units.nameplate1, W.units.target = nil, nil
+    W.cvars.nameplateShowEnemies = "0"
+end)
+
 test("macro ping: rebuilt after the target dies (next mob gets pinged)", function()
     W.Advance(1)
     W.cvars.nameplateShowEnemies = "0"
