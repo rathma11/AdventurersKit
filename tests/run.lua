@@ -181,7 +181,7 @@ test("macro: first line keeps a living hostile target", function()
     W.units.target = { name = "Murloc Raider", hostile = true }
     eq(firstLine(build()), "/target nameplate3", "nameplate pick replaces a non-quest enemy")
     NS.state.pick = "busy"
-    check(contains(firstLine(build()), "quest mobs are taken"), "all quest mobs tapped: message instead of a target")
+    eq(firstLine(build()), "/run QuestFocusNS.Busy()", "all quest mobs tapped: short warning call first")
     NS.state.pick = nil
     W.units.nameplate3 = nil
     W.cvars.nameplateShowEnemies = "0"
@@ -984,7 +984,7 @@ test("macro ping: never a tapped or unpicked mob (nameplate mode)", function()
     W.units.target = { name = "Kobold Vermin", hostile = true, tapped = true }
     NS.state.pick = "busy"
     local body = build()
-    check(contains(firstLine(body), "quest mobs are taken"), "busy message: " .. body)
+    eq(firstLine(body), "/run QuestFocusNS.Busy()", "busy message: " .. body)
     check(not contains(body, "/ping"), "busy: no ping line: " .. body)
     W.units.target = nil
     check(not contains(build(), "/ping"), "busy, no target: no ping line")
@@ -1049,9 +1049,37 @@ test("macro: nameplate pick (mob within ~20 yd) keeps a by-name fallback", funct
     local l2 = ("\n" .. body .. "\n"):find("\n/targetexact [noexists] Kobold Vermin\n", 1, true)
     check(l1 and l2 and l1 < l2, "a corpse left by the token line is cleared before the names")
     check(#body <= NS.C.MACRO_MAX, "fits in the macro limit")
-    -- busy: still no targeting at all
+    -- busy: warning, then the by-name lines anyway (farther mobs, beyond nameplate range)
     NS.state.pick = "busy"
-    check(not contains(NS.C.BuildMacroBody(NS.state.objectives, nil), "/targetexact"), "busy: no by-name targeting")
+    body = NS.C.BuildMacroBody(NS.state.objectives, nil)
+    eq(firstLine(body), "/run QuestFocusNS.Busy()", "busy: warning first")
+    check(hasLine(body, "/cleartarget [noharm][dead]"), "busy: a living target is kept, a corpse dropped: " .. body)
+    check(hasLine(body, "/targetexact [noexists] Kobold Vermin"), "busy: by-name targeting stays: " .. body)
+    check(#body <= NS.C.MACRO_MAX, "busy: fits")
+    -- the warning call shows the message
+    local shown
+    local realErr = UIErrorsFrame
+    rawset(_G, "UIErrorsFrame", { AddMessage = function(_, m) shown = m end })
+    NS.Busy()
+    rawset(_G, "UIErrorsFrame", realErr)
+    check(shown and contains(shown, "taken"), "NS.Busy shows the warning: " .. tostring(shown))
+    -- many wanted mobs: every name that fits in 255 is listed after the pick
+    local objs = { { completed = false, sources = {} } }
+    for i = 1, 11 do objs[1].sources[i] = { isNpc = true, name = "Bloodscalp Mob " .. i } end
+    local saveExtra = NS.state.extra
+    NS.state.extra = {}
+    for _, p in ipairs({ "nameplate3", "busy" }) do
+        NS.state.pick = p
+        W.units.nameplate3 = { name = "Bloodscalp Mob 5", hostile = true }
+        body = NS.C.BuildMacroBody(objs, nil)
+        local count = select(2, body:gsub("/targetexact", ""))
+        check(#body <= NS.C.MACRO_MAX, p .. ": fits (" .. #body .. ")")
+        check(count >= 1, p .. ": by-name lines: " .. body)
+        -- no room for one more name
+        check(#body + #"\n/targetexact [noexists] Bloodscalp Mob 10\n/cleartarget [dead]" > NS.C.MACRO_MAX,
+            p .. ": as many names as fit: " .. body)
+    end
+    NS.state.extra = saveExtra
     NS.state.pick = nil
     W.units.nameplate3 = nil
     W.cvars.nameplateShowEnemies = "0"

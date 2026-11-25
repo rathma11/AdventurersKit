@@ -18,6 +18,12 @@ local PlayerWorldPos, Print, state, ZoneName = C.PlayerWorldPos, C.Print, C.stat
 --   Kulon sorban, egyetlen feltetel-blokkal (mint a "/ping [@target]").
 local PING_HOSTILE = "/ping [nocombat,@target,harm,nodead] attack"
 local PING_OTHER = "/ping [@target,noharm,exists,nodead]"
+-- "busy" figyelmeztetes: a szoveg itt van, a macroban csak egy rovid hivas (QuestFocusNS = NS,
+-- Locales.lua), igy a 255 karakterbol tobb marad a nev szerinti soroknak
+local BUSY_LINE = "/run QuestFocusNS.Busy()"
+NS.Busy = function()
+    if UIErrorsFrame then UIErrorsFrame:AddMessage(L["AKit: nearby quest mobs are taken"], 1, 0.6, 0.2) end
+end
 
 -- Macro feltetellel nem lehet "tapped"-et vizsgalni, ezert harcon kivul az addon a
 -- nameplate-ek kozul kivalasztja az elo, meg senki altal meg nem tapolt quest mobot, es a
@@ -120,9 +126,7 @@ local function BuildMacroBody(objectives, onlyIndex)
     local CLEAR = dropTarget and "/cleartarget" or "/cleartarget [noharm][dead]"
     local DEADCLR = "/cleartarget [dead]"
     local pick = useNP and state.pick or nil
-    if pick == "busy" then
-        CLEAR = '/run UIErrorsFrame:AddMessage("AKit: nearby quest mobs are taken",1,.6,.2)'
-    elseif pick then
+    if pick and pick ~= "busy" then
         CLEAR = (dropTarget and "/target " or "/target [noharm][dead] ") .. pick
     end
     -- Opcionalis tap: spell es/vagy autoattack a celpontra (csak ellenseges, elo celra)
@@ -167,7 +171,10 @@ local function BuildMacroBody(objectives, onlyIndex)
         end
     end
     local lines, seen = { CLEAR }, {}
-    local len = #CLEAR + 1
+    -- "busy" (minden latszo quest mob tapolt): figyelmeztetes (rovid /run, a szoveg az addonban),
+    -- de a nev szerinti targeteles marad, hogy a tavolabbi (nameplate-en tuli) mobok is meglegyenek
+    if pick == "busy" then table.insert(lines, 1, BUSY_LINE) end
+    local len = #table.concat(lines, "\n") + 1
     -- Nameplate pick mellett is kell a nev szerinti tartalek: a nameplate (Classicban alapbol
     -- ~20 yd-on belul latszik) tokenje a macro irasa ota eltunhetett / atszamozodhatott, ekkor a
     -- /target nameplateN nem talal semmit (vagy hullat hagy) -> a [noexists] sorok potoljak.
@@ -211,15 +218,14 @@ local function BuildMacroBody(objectives, onlyIndex)
         end
         table.insert(names, 1, pickName)
     end
-    if pick ~= "busy" then -- nev szerint (nameplate pick mellett tartaleknak)
-        for _, name in ipairs(names) do
-            local line = "/targetexact [noexists] " .. name
-            local cost = #line + 1 + #DEADCLR + 1
-            if len + cost <= MACRO_MAX then
-                lines[#lines + 1] = line
-                lines[#lines + 1] = DEADCLR
-                len = len + cost
-            end
+    -- nev szerint (nameplate pick mellett tartaleknak, "busy"-nal a tavolabbi mobokra)
+    for _, name in ipairs(names) do
+        local line = "/targetexact [noexists] " .. name
+        local cost = #line + 1 + #DEADCLR + 1
+        if len + cost <= MACRO_MAX then
+            lines[#lines + 1] = line
+            lines[#lines + 1] = DEADCLR
+            len = len + cost
         end
     end
     for _, t in ipairs(tail) do lines[#lines + 1] = t end
