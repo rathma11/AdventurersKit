@@ -508,6 +508,11 @@ local function FooterText()
             mob = (L["|cff33ff99Target:|r %s"]):format(NS.SafeUnitName(u) or "?")
         else
             mob = L["No mob nearby"]
+            -- a marker a kozeli objective-ekre mutat (Core\Selection.lua): ezt irjuk ki
+            local e = NS.CurrentDetour and NS.CurrentDetour()
+            if e then
+                mob = (L["Nearby objectives first: %s (%d yd)"]):format(e.title or "?", e.dist or 0)
+            end
         end
         return mob .. (npcTxt and (L[" - turn-in "] .. npcTxt) or "")
     end

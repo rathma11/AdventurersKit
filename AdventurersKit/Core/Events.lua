@@ -31,7 +31,7 @@ local function ScheduleRefresh()
         Refresh(not becameComplete)
         if becameComplete then
             Print(L["|cffffff00%s|r is complete, marker moved to the turn-in NPC."], title)
-            MarkObjective(nil)
+            MarkObjective(nil, nil, true)
             return
         end
         -- Ha egy objective most lett kesz, a marker a kovetkezo hatralevore ugrik
@@ -45,7 +45,7 @@ local function ScheduleRefresh()
             Panel_Update()
             if state.waypoint or state.tomtomUid then
                 Print(L["Objective complete, marker moved to the next target."])
-                MarkObjective(nil)
+                MarkObjective(nil, nil, true)
             end
         end
     end)

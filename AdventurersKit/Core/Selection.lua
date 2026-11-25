@@ -4,7 +4,7 @@ NS.C = NS.C or {}
 local C = NS.C
 local ApplyMacro, ClearWaypoint, CollectTargets, CurrentIcon, FindNearest, FindQuestInLog, GetLogEntry, GetQuestieQuest = C.ApplyMacro, C.ClearWaypoint, C.CollectTargets, C.CurrentIcon, C.FindNearest, C.FindQuestInLog, C.GetLogEntry, C.GetQuestieQuest
 local ItemSourceLines, MarkObjective, Panel_Update, Print, QuestieAvailable, state, targetNames, UpdateMacro = C.ItemSourceLines, C.MarkObjective, C.Panel_Update, C.Print, C.QuestieAvailable, C.state, C.targetNames, C.UpdateMacro
-local ZoneName = C.ZoneName
+local SetWaypoint, ZoneName = C.SetWaypoint, C.ZoneName
 
 ---------------------------------------------------------------------------
 -- Kijeloles
@@ -69,7 +69,7 @@ local function SelectQuest(questId, title, isComplete, mark)
     -- markere nem maradhat (a nyil kulonben rossz helyre mutat); az uj quest celjara tesszuk
     if changed then ClearWaypoint() end
     Refresh(not changed)
-    if mark or (changed and hadQuest) then MarkObjective(state.objIndex) end
+    if mark or (changed and hadQuest) then MarkObjective(state.objIndex, nil, not mark) end
 end
 
 NS.SelectQuest, NS.SelectObjective = SelectQuest, SelectObjective
@@ -88,6 +88,53 @@ NS.Moved = function(tag, yd)
     movedAt[tag] = { c = pc, x = px, y = py }
     return true
 end
+
+-- Leadas elott a kozeli objective-ek: ha a fokuszalt quest mar csak leadasra var, a leado NPC
+-- messze van (DETOUR_MIN yd folott), es egy masik quest hatralevo mob objective-je legalabb
+-- DETOUR_RATIO-szor kozelebb van, eloszor az a cel. Visszaadja a kozeli bejegyzest (state.extra
+-- eleme) vagy nil-t. A leadas akkor jon, ha azok keszek, vagy elmentel a kozelukbol.
+local DETOUR_MIN, DETOUR_RATIO = 100, 3
+local function TurnInDetour(turnInDist, extra)
+    local e = extra and extra[1]
+    if not (e and e.dist) then return end
+    if turnInDist and (turnInDist <= DETOUR_MIN or turnInDist < e.dist * DETOUR_RATIO) then return end
+    return e
+end
+NS.TurnInDetour = TurnInDetour
+
+-- A fokuszalt quest leadasa es a kozeli objective-ek: melyik kozeli bejegyzes elozi a leadast (vagy nil)
+local function CurrentDetour()
+    local objs = state.objectives
+    local ti = state.isComplete and state.objIndex == nil and objs and objs[1] and objs[1].turnIn and objs[1]
+    if not ti or state.escort then return end
+    local _, d = FindNearest(ti.sources)
+    return TurnInDetour(d, state.extra)
+end
+NS.CurrentDetour = CurrentDetour
+
+-- A marker atallitasa a kozeli objective-ekre / vissza a leadasra. Csak automatikusan lerakott
+-- markert mozgatunk: a kattintassal valasztott quest / objective / marker marad.
+local function DetourMarker()
+    local w = state.waypoint
+    if not (w and (w.auto or w.detour)) then return end
+    local e = CurrentDetour()
+    if e then
+        if w.detour == e.qid then return end
+        local npcs = {}
+        for _, s in ipairs(e.obj and e.obj.sources or {}) do if s.isNpc then npcs[#npcs + 1] = s end end
+        local p, d = FindNearest(npcs)
+        if not p then return end
+        NS.Debug("marker", "turn-in far, nearby objectives first: %s (%s, %d yd)", tostring(e.title), tostring(e.desc), d or 0)
+        SetWaypoint(p, p.name or e.desc)
+        if state.waypoint then state.waypoint.detour = e.qid end
+        Print(L["Nearby objectives first: |cffffff00%s|r (%d yd), then the turn-in."], e.title or "?", d or e.dist or 0)
+    elseif w.detour then
+        NS.Debug("marker", "nearby objectives done / left behind: back to the turn-in")
+        Print(L["Marker back to the turn-in NPC."])
+        MarkObjective(nil, nil, true)
+    end
+end
+
 local extraTicker = CreateFrame("Frame")
 local extraElapsed, lastExtraKey, sinceFull, lastGen, lastQid = 0, nil, 0, -1, nil
 extraTicker:SetScript("OnUpdate", function(_, dt)
@@ -118,6 +165,7 @@ extraTicker:SetScript("OnUpdate", function(_, dt)
         UpdateMacro()
         Panel_Update()
     end
+    DetourMarker()
 end)
 
 local function ClearQuest()

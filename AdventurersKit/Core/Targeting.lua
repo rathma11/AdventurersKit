@@ -421,7 +421,9 @@ end
 
 arrow:SetScript("OnClick", function() ClearWaypoint() end)
 
-local function MarkObjective(i, nextSpawn)
+-- auto: automatikus jeloles (nem kattintas); a leadasi markert ilyenkor a kozeli mas quest
+-- objective-jei elozhetik (Core\Selection.lua, TurnInDetour)
+local function MarkObjective(i, nextSpawn, auto)
     local objs = state.objectives or {}
     local list = {}
     if i and objs[i] then
@@ -456,6 +458,7 @@ local function MarkObjective(i, nextSpawn)
         return
     end
     SetWaypoint(p, p.name or state.title)
+    if state.waypoint and auto then state.waypoint.auto = true end
     -- spawn pont (nem leadas, nem vendor): ha odaersz es nincs ott, a kovetkezore lepunk
     if state.waypoint and not isTurnIn and not p.static then
         state.waypoint.spawn, state.waypoint.objIndex = true, i

@@ -1092,6 +1092,45 @@ test("buffs: XP food's learned Well Fed clears the food row", function()
     c.buffItems.food, W.items[FOOD] = saveItem, saveCount
 end)
 
+-- Turn-in far away, another quest's mobs right here: the automatic marker goes to the nearby
+-- objectives first (Core\Selection.lua, TurnInDetour); a manual focus / mark stays.
+test("turn-in far, nearby objectives first (automatic marker only)", function()
+    eq(NS.TurnInDetour(280, { { dist = 22 } }) ~= nil, true, "280 yd turn-in vs 22 yd objectives: detour")
+    eq(NS.TurnInDetour(60, { { dist = 20 } }), nil, "turn-in close (60 yd): no detour")
+    eq(NS.TurnInDetour(150, { { dist = 80 } }), nil, "objectives not much closer: no detour")
+    eq(NS.TurnInDetour(280, {}), nil, "nothing nearby: no detour")
+    Q.SetLog({ { qid = 100 }, { qid = 101 }, { qid = 102 }, { qid = 103, complete = true } })
+    W.PlaceNear(1429, 0.60, 0.60, 20) -- Prowler (quest 101) 20 yd, Marshal McBride ~1000 yd
+    NS.state.pick = nil
+    W.Advance(1)
+    NS.SelectQuest(101, "Wolves Across the Border", false, true)
+    W.Advance(1)
+    -- automatic focus switch to the complete quest (route / zone focus): marker on the turn-in...
+    NS.SelectQuest(103, "Report to Goldshire", true, false)
+    eq(NS.state.waypoint and NS.state.waypoint.title, "Marshal McBride", "automatic: turn-in marked first")
+    W.Advance(4)
+    -- ...then the ticker moves it to the nearby objectives
+    local e = NS.CurrentDetour()
+    eq(e and e.qid, 101, "detour to the nearby quest")
+    eq(NS.state.waypoint and NS.state.waypoint.title, "Prowler", "marker on the nearby mobs")
+    eq(NS.state.waypoint and NS.state.waypoint.detour, 101, "marker flagged as detour")
+    W.Advance(1)
+    check(contains(NS.panel.footer:GetText(), "Nearby objectives first: Wolves Across the Border"), "footer says so: " .. tostring(NS.panel.footer:GetText()))
+    -- left the area: back to the turn-in
+    W.MovePlayer(1429, 0.30, 0.30)
+    W.Advance(4)
+    eq(NS.CurrentDetour(), nil, "nothing nearby any more")
+    eq(NS.state.waypoint and NS.state.waypoint.title, "Marshal McBride", "marker back on the turn-in")
+    -- manual focus (click): the turn-in marker stays even with mobs nearby
+    W.PlaceNear(1429, 0.60, 0.60, 20)
+    W.Advance(1)
+    NS.SelectQuest(101, "Wolves Across the Border", false, true)
+    W.Advance(1)
+    NS.SelectQuest(103, "Report to Goldshire", true, true)
+    W.Advance(4)
+    eq(NS.state.waypoint and NS.state.waypoint.title, "Marshal McBride", "manual focus: turn-in marker kept")
+    eq(NS.state.waypoint and NS.state.waypoint.detour, nil, "manual focus: no detour")
+end)
 test("TomTom is optional", function()
     W.Advance(1)
     NS.SelectQuest(101, "Wolves Across the Border", false, true) -- no TomTom: own arrow / map pin
