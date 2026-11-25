@@ -1051,6 +1051,47 @@ test("buffs: other players' buffs are not mine", function()
     W.units.party1 = nil
 end)
 
+test("buffs: XP food's learned Well Fed clears the food row", function()
+    local FOOD, WF = 4592, 1249519
+    local c = NS.CharDB()
+    c.buffItems = c.buffItems or {}
+    local saveItem = c.buffItems.food
+    c.buffItems.food = FOOD
+    W.items = W.items or {}
+    local saveCount = W.items[FOOD]
+    W.items[FOOD] = 5
+    QuestFocusDB.buffLearn[FOOD], QuestFocusDB.buffLearnId[FOOD] = nil, nil
+    local function foodLine()
+        W.Advance(1)
+        for _, l in ipairs(NS.BuffDebugLines()) do
+            if contains(l, "XP food:") then return l end
+        end
+        return ""
+    end
+    -- eating from the bags: the eating aura starts the learning, the new Well Fed is learned with its spellId
+    local saveSpell = C_Item.GetItemSpell
+    C_Item.GetItemSpell = function(id) if id == FOOD then return "Food", 1131 end end
+    W.player.auras = { { name = "Food", spellId = 1131, duration = 24, expires = W.time + 24, noSource = true } }
+    W.Fire("UNIT_AURA", "player")
+    W.Advance(10)
+    W.player.auras = { { name = "Well Fed", spellId = WF, duration = 900, expires = W.time + 900, noSource = true } }
+    W.Fire("UNIT_AURA", "player")
+    C_Item.GetItemSpell = saveSpell
+    eq(QuestFocusDB.buffLearn[FOOD], "Well Fed", "Well Fed learned for the XP food")
+    eq(QuestFocusDB.buffLearnId[FOOD], WF, "with its spellId")
+    local l = foodLine()
+    check(contains(l, "buff: Well Fed (1249519)"), "learned buff kept (not dropped as plain Well Fed): " .. l)
+    check(not contains(l, "none"), "food row satisfied, time left shown: " .. l)
+    -- another food's Well Fed (other spellId, no XP text) still doesn't count
+    W.player.auras = { { name = "Well Fed", spellId = 19705, duration = 900, expires = W.time + 900, noSource = true } }
+    W.Fire("UNIT_AURA", "player")
+    check(contains(foodLine(), "none"), "plain Well Fed of another food: still missing")
+    W.player.auras = {}
+    W.Fire("UNIT_AURA", "player")
+    QuestFocusDB.buffLearn[FOOD], QuestFocusDB.buffLearnId[FOOD] = nil, nil
+    c.buffItems.food, W.items[FOOD] = saveItem, saveCount
+end)
+
 test("TomTom is optional", function()
     W.Advance(1)
     NS.SelectQuest(101, "Wolves Across the Border", false, true) -- no TomTom: own arrow / map pin

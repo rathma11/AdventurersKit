@@ -109,6 +109,8 @@ local function DB()
     local c = NS.CharDB()
     c.buffItems = c.buffItems or {}
     QuestFocusDB.buffLearn = QuestFocusDB.buffLearn or {}
+    -- item -> a tanult buff spellId-ja (a kaja "Well Fed"-je csak ezzel kulonboztetheto meg)
+    QuestFocusDB.buffLearnId = QuestFocusDB.buffLearnId or {}
     return c
 end
 
@@ -515,7 +517,17 @@ local function Remaining(slot, itemId, auras)
     end
     local names = {}
     local learned = itemId and DB().buffLearn[itemId]
-    if learned and (CLASS_SPELL_SET[learned] or (slot.key == "food" and learned == L["Well Fed"])) then
+    local learnedId = itemId and QuestFocusDB.buffLearnId[itemId]
+    -- XP kaja, aminek a buffja "Well Fed" (pl. Longjaw Mud Snapper): a megtanult spellId szamit,
+    -- mert a Well Fed tooltipje nem mindig irja ki az XP-t (es mas kaja Well Fed-je nem XP)
+    if slot.key == "food" and learnedId and learned == L["Well Fed"] then
+        local a = auraById[learnedId]
+        if a and a.duration > 60 then
+            if a.expires == 0 then return math.huge end
+            return a.expires - GetTime()
+        end
+    end
+    if learned and (CLASS_SPELL_SET[learned] or (slot.key == "food" and learned == L["Well Fed"] and not learnedId)) then
         -- rosszul tanult (pl. kozben kapott Blessing): eldobjuk
         DB().buffLearn[itemId] = nil
         learned = nil
@@ -715,7 +727,17 @@ local function StartLearning(itemId)
 end
 
 local function CheckLearning()
-    if not learning then return end
+    if not learning then
+        -- XP kaja a taskabol (nem a reminderbol): az evo aura (pl. "Food") inditja a tanulast,
+        -- ha a kaja buffjat (spellId-val) meg nem ismerjuk
+        local slot
+        for _, s in ipairs(SLOTS) do if s.key == "food" then slot = s break end end
+        local id = slot and FindItem(slot)
+        local eat = id and not QuestFocusDB.buffLearnId[id] and ItemSpell(id)
+        local a = eat and HelpfulAuras()[eat]
+        if a and a.duration > 0 and a.duration <= 60 then StartLearning(id) end
+        return
+    end
     if GetTime() > learning.untilT then learning = nil return end
     -- Nem lehet a buff: class buffok (blessing, aura...), mas itemek mar megtanult buffjai,
     -- vegtelen aurak. Igy egy kozben kapott Blessing nem "tanulodik meg" kajanak.
@@ -729,7 +751,9 @@ local function CheckLearning()
     for name, a in pairs(HelpfulAuras()) do
         if not learning.before[name] and not skip[name] and a.mine ~= false and a.duration >= 300 then
             DB().buffLearn[learning.itemId] = name
-            NS.Debug("buffs", "learned: item %s gives the buff %s", tostring(learning.itemId), tostring(name))
+            QuestFocusDB.buffLearnId[learning.itemId] = a.spellId
+            NS.Debug("buffs", "learned: item %s gives the buff %s (%s)", tostring(learning.itemId), tostring(name),
+                tostring(a.spellId))
             learning = nil
             return
         end
@@ -747,6 +771,7 @@ NS.BuffDebugLines = function()
         local what = a and (a.kind == "spell" and a.name or (GetItemInfo(a.id) or ("item " .. a.id)))
             or (id and ((GetItemInfo(id) or ("item " .. id)) .. " (0 in bags)")) or "-"
         local learned = id and DB().buffLearn[id]
+        if learned and QuestFocusDB.buffLearnId[id] then learned = ("%s (%s)"):format(learned, QuestFocusDB.buffLearnId[id]) end
         out[#out + 1] = ("  %s: %s | buff: %s | left: %s%s%s%s"):format(slot.label, what,
             learned or (slot.isClass and "class" or "-"),
             left and (left == math.huge and "on" or ("%ds"):format(left)) or "|cffff4444none|r",
@@ -769,6 +794,7 @@ end
 -- Megtanult buff torlese (ha rosszat tanult): /ak buffreset
 NS.ResetBuffLearn = function()
     wipe(DB().buffLearn)
+    wipe(QuestFocusDB.buffLearnId)
     NS.Print(L["Learned item buffs cleared; they are learned again on next use."])
 end
 
