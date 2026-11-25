@@ -448,6 +448,42 @@ function F.PanelLines(t, fd)
     return out
 end
 
+-- Szunet / folytatas gomb a farm nezet cimsoraban, a nyilak utan (NS.Style lapos gomb, mint a farm
+-- osszegzo gombjai). Ugyanaz, mint /ak farm pause | resume.
+local pauseBtn
+function F.UpdatePauseButton(panel, fd)
+    if not (panel and S) then return end
+    if not pauseBtn then
+        pauseBtn = S.FlatButton(panel, L["Pause"], 58, 16)
+        pauseBtn:SetScript("OnClick", function() NS.Loud(F.TogglePause) end)
+        pauseBtn:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_BOTTOMLEFT")
+            if F.IsPaused() then
+                GameTooltip:SetText(L["Resume"], 1, 1, 1)
+                GameTooltip:AddLine(L["The farm session goes on: the timer runs again and XP, kills and loot count. Same as /ak farm resume."],
+                    0.8, 0.8, 0.8, true)
+            else
+                GameTooltip:SetText(L["Pause"], 1, 1, 1)
+                GameTooltip:AddLine(L["Pauses the farm session: the timer stops and XP, kills and loot don't count until you resume. Same as /ak farm pause."],
+                    0.8, 0.8, 0.8, true)
+            end
+            GameTooltip:Show()
+        end)
+        pauseBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        F.pauseBtn = pauseBtn
+    end
+    fd = fd or DB()
+    local paused = fd and fd.paused
+    pauseBtn.text:SetText(paused and ("|cff" .. HEX.GOOD .. L["Resume"] .. "|r") or L["Pause"])
+    pauseBtn:ClearAllPoints()
+    if panel.nextBtn then
+        pauseBtn:SetPoint("LEFT", panel.nextBtn, "RIGHT", 6, 0)
+    else
+        pauseBtn:SetPoint("LEFT", panel.title, "RIGHT", 6, 0)
+    end
+    pauseBtn:Show()
+end
+
 -- Statisztika dobozok: ido / XP per ora / arany + ertek per ora; csik: XP a szintig
 function F.UpdatePanelStats(panel)
     local fd = DB()
@@ -456,6 +492,14 @@ function F.UpdatePanelStats(panel)
     local b = panel.statBoxes
     b[1].label:SetText(L["TIME"]); b[2].label:SetText(L["XP / HOUR"]); b[3].label:SetText(L["GOLD / HOUR"])
     b[1].value:SetText(fd.paused and ("|cff" .. HEX.WARN .. F.FormatTime(t.elapsed) .. "|r") or F.FormatTime(t.elapsed))
+    -- szunet: az ido doboz cimkeje "PAUSED" (narancs), az ido all; a cim melletti gomb "Resume"
+    if fd.paused then
+        b[1].label:SetText(L["PAUSED"])
+        b[1].label:SetTextColor(1, 0.6, 0.2)
+    else
+        b[1].label:SetTextColor(S.SECTION[1], S.SECTION[2], S.SECTION[3])
+    end
+    F.UpdatePauseButton(panel, fd)
     -- az elso percben meg nincs megbizhato ora rata: addig a szerzett osszeg latszik ("+250"),
     -- igy az elso killtol latod, hogy szamol (0.7.8-ban ilyenkor "-" volt: mintha nem szamolna)
     b[2].label:SetText(t.xpH and L["XP / HOUR"] or L["XP GAINED"])
@@ -489,7 +533,7 @@ end
 
 function F.FooterText()
     local fd = DB()
-    if fd and fd.paused then return L["Paused: /ak farm resume"] end
+    if fd and fd.paused then return L["Paused: the timer stands. Click Resume (or /ak farm resume)."] end
     return L["Hover a row: top items. Stop: the clock button."]
 end
 
@@ -671,6 +715,10 @@ function F.HidePanelRows()
     if b3 and b3.qfFarmTip then b3:EnableMouse(false) end
     local b2 = NS.panel and NS.panel.statBoxes and NS.panel.statBoxes[2]
     if b2 and b2.qfFarmTip then b2:EnableMouse(false) end
+    -- quest modban: nincs szunet gomb, az ido doboz cimkeje a szokasos szinu
+    if pauseBtn then pauseBtn:Hide() end
+    local b1 = NS.panel and NS.panel.statBoxes and NS.panel.statBoxes[1]
+    if b1 and S then b1.label:SetTextColor(S.SECTION[1], S.SECTION[2], S.SECTION[3]) end
 end
 
 -- masodpercenkent: csak a szovegek (a sorok helye nem valtozik)

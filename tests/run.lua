@@ -1479,6 +1479,42 @@ test("farm session: live counters, rested XP, summary groups", function()
     W.player.rested, W.player.xp, W.player.xpMax = nil, 0, 1000
 end)
 
+-- Pause button in the farm view's title row (same as /ak farm pause | resume): Pause <-> Resume, the
+-- time box says PAUSED and the timer stands; gone in quest mode / after stop.
+test("farm session: pause button", function()
+    local F = NS.Farm
+    SlashCmdList.QUESTFOCUS("farm start")
+    local b = F.pauseBtn
+    if not check(b and b:IsShown(), "pause button shown in the farm view") then return end
+    eq(b.text:GetText(), "Pause", "button says Pause")
+    W.Advance(5, 1)
+    b:Click()
+    check(F.IsPaused(), "click pauses")
+    check(contains(b.text:GetText(), "Resume"), "button says Resume while paused")
+    eq(NS.panel.statBoxes[1].label:GetText(), "PAUSED", "time box says PAUSED")
+    check(contains(NS.panel.sub:GetText(), "Paused"), "sub line says Paused")
+    check(contains(NS.panel.footer:GetText(), "Resume"), "footer tells how to resume")
+    local e0 = F.Totals().elapsed
+    W.Advance(10, 1)
+    eq(F.Totals().elapsed, e0, "timer stands while paused")
+    W.FireScript(b, "OnEnter")
+    check(contains(table.concat(GameTooltip.__lines or {}, "\n"), "/ak farm resume"), "tooltip names the command")
+    GameTooltip:Hide()
+    b:Click()
+    check(not F.IsPaused(), "click resumes")
+    eq(b.text:GetText(), "Pause", "button says Pause again")
+    eq(NS.panel.statBoxes[1].label:GetText(), "TIME", "time box label back")
+    W.Advance(3, 1)
+    check(F.Totals().elapsed > e0, "timer runs again")
+    SlashCmdList.QUESTFOCUS("farm pause")
+    check(contains(b.text:GetText(), "Resume"), "/ak farm pause updates the button")
+    SlashCmdList.QUESTFOCUS("farm resume")
+    SlashCmdList.QUESTFOCUS("farm stop")
+    local sf = F.SummaryFrame()
+    if sf then sf:Hide() end
+    check(not b:IsShown(), "no pause button after stop")
+end)
+
 -- 0.7.8: the farm session is a pseudo-quest on the panel: the first stop of the route while it runs,
 -- next arrow to the quests, back arrow to the farm session, a quest click leaves the farm view.
 
