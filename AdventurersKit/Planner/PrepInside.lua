@@ -618,7 +618,7 @@ StaticPopupDialogs["QUESTFOCUS_DUNGEONMODE"] = {
         local name = data or askedEntry
         if not name then return end
         -- a zona fokusz elrejtene a dungeon questjeit a trackerbol: kikapcsoljuk (visszahozza oket)
-        if QuestFocusDB.zoneFocus and NS.ZoneFocusOff then NS.ZoneFocusOff(true) end
+        if NS.CharDB().zoneFocus and NS.ZoneFocusOff then NS.ZoneFocusOff(true) end
         NS.StartPrep(name)
     end,
     OnAlt = function()

@@ -92,7 +92,28 @@ NS.Print, NS.PrintAlways, NS.Loud = Print, PrintAlways, Loud
 -- Ami itt nincs, a kozos QuestFocusDB-bol olvas (__index).
 -- Elso alkalommal karakterenkent a korabbi kozos ertekek masolatabol indul.
 ---------------------------------------------------------------------------
-NS.CHAR_KEYS = { "buffItems", "customBuffs", "buffWarn", "classPref" }
+NS.CHAR_KEYS = { "buffItems", "customBuffs", "buffWarn", "classPref", "zoneFocus", "noZonePrompt", "zoneAutoFollow" }
+-- Zona fokusz: regen kozos volt (QuestFocusDB.zoneFocus / noZonePrompt / zoneAutoFollow), igy egy alt
+-- a main fokuszat (es elrejtett quest listajat) orokolte. Egyszeri atkoltoztetes: a beallitasokat az elso
+-- belepo karakter kapja, a kozos kulcsok torlodnek. Az aktiv fokuszt csak a sajat karaktere kaphatja meg
+-- (zf.owner); a regi adatban ez nincs, igy azt eldobjuk, nehogy rossz karakterre keruljon.
+local ZONE_KEYS = { zoneFocus = true, noZonePrompt = true, zoneAutoFollow = true }
+NS.MigrateZoneFocus = function(db, c, key)
+    if not db or not c then return end
+    for _, k in ipairs({ "noZonePrompt", "zoneAutoFollow" }) do
+        if db[k] ~= nil then
+            if rawget(c, k) == nil then c[k] = db[k] end
+            db[k] = nil
+        end
+    end
+    local zf = db.zoneFocus
+    if zf ~= nil then
+        if type(zf) == "table" and zf.owner ~= nil and zf.owner == key and rawget(c, "zoneFocus") == nil then
+            c.zoneFocus = zf
+        end
+        db.zoneFocus = nil
+    end
+end
 local function DeepCopy(v)
     if type(v) ~= "table" then return v end
     local t = {}
@@ -109,12 +130,15 @@ NS.CharDB = function()
     if not c then
         c = {}
         for _, k in ipairs(NS.CHAR_KEYS) do
-            if db[k] ~= nil then c[k] = DeepCopy(db[k]) end
+            if db[k] ~= nil and not ZONE_KEYS[k] then c[k] = DeepCopy(db[k]) end
         end
         for k, v in pairs(db) do
             if type(k) == "string" and k:find("^noBuff_") then c[k] = v end
         end
         db.chars[charKey] = c
+    end
+    if db.zoneFocus ~= nil or db.noZonePrompt ~= nil or db.zoneAutoFollow ~= nil then
+        NS.MigrateZoneFocus(db, c, charKey)
     end
     if not getmetatable(c) then
         -- a karakteres kulcsok soha nem olvasnak a kozosbol (kulonben a kozos tablat kapnad

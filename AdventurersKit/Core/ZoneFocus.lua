@@ -61,7 +61,7 @@ local function LogQuests()
 end
 
 local function ZoneFocusOff(silent)
-    local zf = QuestFocusDB.zoneFocus
+    local zf = NS.CharDB().zoneFocus
     if not zf then return end
     -- a (vissza)kovetes a kijeloles hookjait is kivaltja (CoreSelection.lua): az nem kattintas
     NS.trackSuppressUntil = GetTime() + 2
@@ -72,13 +72,13 @@ local function ZoneFocusOff(silent)
     for qid in pairs(zf.added or {}) do
         if log[qid] and IsTracked(qid, log[qid].index) then Untrack(qid, log[qid].index) end
     end
-    QuestFocusDB.zoneFocus = nil
+    NS.CharDB().zoneFocus = nil
     NS.Debug("zone", "focus off (was %s)%s", tostring(zf.zone), silent and ", switching" or "")
     if not silent then Print(L["Zone focus off: previous quests are back in the tracker."]) end
 end
 
 local function ZoneFocusOn()
-    if QuestFocusDB.zoneFocus then ZoneFocusOff(true) end
+    if NS.CharDB().zoneFocus then ZoneFocusOff(true) end
     local zone = GetRealZoneText and GetRealZoneText() or GetZoneText()
     local zf = { zone = zone, removed = {}, added = {} }
     NS.trackSuppressUntil = GetTime() + 2 -- (lasd ZoneFocusOff)
@@ -94,14 +94,14 @@ local function ZoneFocusOn()
             hidden = hidden + 1
         end
     end
-    QuestFocusDB.zoneFocus = zf
+    NS.CharDB().zoneFocus = zf
     NS.Debug("zone", "focus on %s: %d kept, %d hidden", tostring(zone), kept, hidden)
     Print(L["Zone focus: |cffffff00%s|r (%d quests kept, %d hidden). Turn off: same button / /ak zone"],
         zone or "?", kept, hidden)
 end
 
 local function ToggleZoneFocus()
-    if QuestFocusDB.zoneFocus then ZoneFocusOff() else ZoneFocusOn() end
+    if NS.CharDB().zoneFocus then ZoneFocusOff() else ZoneFocusOn() end
 end
 
 -- Zonavaltaskor: ha be van kapcsolva, a fokusz koveti a jatekost; ha nincs, megkerdezzuk
@@ -114,7 +114,7 @@ StaticPopupDialogs["QUESTFOCUS_ZONEFOCUS"] = {
     button3 = L["Don't ask again"],
     OnAccept = function() ZoneFocusOn() end,
     OnAlt = function()
-        QuestFocusDB.noZonePrompt = true
+        NS.CharDB().noZonePrompt = true
         Print(L["Zone question turned off. Turn it back on: Options > Adventurer's Kit > Zone focus > Ask when entering a new zone."])
     end,
     timeout = 30,
@@ -124,7 +124,7 @@ StaticPopupDialogs["QUESTFOCUS_ZONEFOCUS"] = {
 }
 
 -- Fokusz be van kapcsolva, es masik zonaba ertel: rakerdezunk, hogy valtson-e
--- (QuestFocusDB.zoneAutoFollow eseten kerdes nelkul valt, mint regen)
+-- (NS.CharDB().zoneAutoFollow eseten kerdes nelkul valt, mint regen)
 local SWITCH_TEXT = L["Adventurer's Kit: you have %d quest(s) in |cffffff00%s|r.\nSwitch the Questie tracker to this zone? (zone focus is now on |cffffff00%s|r)"]
 StaticPopupDialogs["QUESTFOCUS_ZONESWITCH"] = {
     text = "",
@@ -157,14 +157,14 @@ local function MaybeAskZone()
     end
     local zone = GetRealZoneText and GetRealZoneText() or GetZoneText()
     if not zone or zone == "" then return end
-    local zf = QuestFocusDB.zoneFocus
+    local zf = NS.CharDB().zoneFocus
     if zf then
         -- mar erre a zonara fokuszalunk
         if zf.zone == zone then return end
         local here = QuestsHere(zone)
         -- itt nincs questunk: a fokusz marad (kulonben ures lenne a tracker)
         if here == 0 then NS.Debug("zone", "entered %s: no quests here, focus stays on %s", zone, tostring(zf.zone)) return end
-        if QuestFocusDB.zoneAutoFollow then NS.Debug("zone", "entered %s: auto follow", zone) ZoneFocusOn() return end
+        if NS.CharDB().zoneAutoFollow then NS.Debug("zone", "entered %s: auto follow", zone) ZoneFocusOn() return end
         if askedZone[zone] then NS.Debug("zone", "entered %s: already asked this session", zone) return end
         if InCombatLockdown() then
             NS.Debug("zone", "entered %s: in combat, ask after combat", zone)
@@ -179,8 +179,8 @@ local function MaybeAskZone()
         StaticPopup_Show("QUESTFOCUS_ZONESWITCH")
         return
     end
-    if QuestFocusDB.noZonePrompt or askedZone[zone] then
-        NS.Debug("zone", "entered %s: no question (%s)", zone, QuestFocusDB.noZonePrompt and "question off" or "already asked")
+    if NS.CharDB().noZonePrompt or askedZone[zone] then
+        NS.Debug("zone", "entered %s: no question (%s)", zone, NS.CharDB().noZonePrompt and "question off" or "already asked")
         return
     end
     local here, other = QuestsHere(zone)

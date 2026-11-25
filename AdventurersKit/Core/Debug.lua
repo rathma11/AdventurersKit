@@ -62,7 +62,7 @@ end
 NS.DebugSnapshot("target", TargetLines)
 
 NS.DebugSnapshot("zone", function(out)
-    local zf = QuestFocusDB.zoneFocus
+    local zf = NS.CharDB().zoneFocus
     out[#out + 1] = (L["Zone focus: %s"]):format(zf and (zf.zone or "?") or L["off"])
     if zf then
         local r, a = 0, 0
@@ -71,7 +71,7 @@ NS.DebugSnapshot("zone", function(out)
         out[#out + 1] = ("Hidden from the tracker by the focus: %d | added to it: %d"):format(r, a)
     end
     out[#out + 1] = ("Current zone: %s | ask on new zone: %s | follow without asking: %s"):format(
-        GetRealZoneText and GetRealZoneText() or "?", YN(not QuestFocusDB.noZonePrompt), YN(QuestFocusDB.zoneAutoFollow))
+        GetRealZoneText and GetRealZoneText() or "?", YN(not NS.CharDB().noZonePrompt), YN(NS.CharDB().zoneAutoFollow))
 end)
 
 NS.DebugSnapshot("route", function(out)

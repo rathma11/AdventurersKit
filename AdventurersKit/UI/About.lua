@@ -63,7 +63,7 @@ local FEATURES = {
         L["Quest items tab: the items your quests still need with the cheapest price; click to search, Buy / Buy all with one confirmation."],
     } },
     { L["Settings"], {
-        L["Per-character settings: buffs, skipped quests, dungeon prep and the farm session are kept per character."],
+        L["Per-character settings: buffs, skipped quests, zone focus, dungeon prep and the farm session are kept per character."],
         L["Profile export / import: your settings as text to share (/ak export, /ak import)."],
         L["Self test: /ak selftest checks your live data and prints one summary line."],
         L["Debug sections: every feature has its own snapshot and an optional decision log; Options > Debug copies one section or all of them for a bug report (/ak debug <section>, /ak copy <section>)."],

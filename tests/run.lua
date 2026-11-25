@@ -420,6 +420,41 @@ test("city list: auto-open option, town icon toggle", function()
     W.MovePlayer(1429, 0.50, 0.55)
 end)
 
+-- zone focus is per character: an alt must not inherit the main's focus (its hidden tracked list) or settings
+test("zone focus: per character, old account-wide values migrated once", function()
+    local db, c = QuestFocusDB, NS.CharDB()
+    local savedPrompt, savedFollow = rawget(c, "noZonePrompt"), rawget(c, "zoneAutoFollow")
+    c.noZonePrompt, c.zoneAutoFollow, c.zoneFocus = nil, nil, nil
+    -- old account-wide values: settings move to this character, the focus (owner unknown) is dropped
+    db.zoneFocus = { zone = "Elwynn Forest", removed = { [100] = true }, added = {} }
+    db.noZonePrompt, db.zoneAutoFollow = true, true
+    c = NS.CharDB()
+    eq(rawget(c, "noZonePrompt"), true, "ask setting moved to the character")
+    eq(rawget(c, "zoneAutoFollow"), true, "follow setting moved to the character")
+    eq(rawget(c, "zoneFocus"), nil, "focus of an unknown character dropped")
+    eq(rawget(db, "zoneFocus"), nil, "old focus key cleared")
+    eq(rawget(db, "noZonePrompt"), nil, "old ask key cleared")
+    eq(rawget(db, "zoneAutoFollow"), nil, "old follow key cleared")
+    -- an active focus with a known owner goes only to that character
+    local alt, main = {}, {}
+    NS.MigrateZoneFocus({ zoneFocus = { zone = "Duskwood", owner = "Main-Realm" } }, alt, "Alt-Realm")
+    eq(alt.zoneFocus, nil, "another character's focus is not taken")
+    NS.MigrateZoneFocus({ zoneFocus = { zone = "Duskwood", owner = "Main-Realm" } }, main, "Main-Realm")
+    eq(main.zoneFocus and main.zoneFocus.zone, "Duskwood", "the owner takes its focus")
+    -- the character store never reads another character's focus or a shared one
+    db.chars["Other-Realm"] = { zoneFocus = { zone = "Westfall", removed = {}, added = {} }, zoneAutoFollow = true }
+    eq(c.zoneFocus, nil, "no focus from another character")
+    -- toggling writes the character store, not the account-wide one
+    NS.C.ToggleZoneFocus()
+    check(rawget(c, "zoneFocus") ~= nil, "focus on: saved per character")
+    eq(rawget(db, "zoneFocus"), nil, "focus on: not saved account-wide")
+    eq(db.chars["Other-Realm"].zoneFocus.zone, "Westfall", "other character's focus untouched")
+    NS.C.ToggleZoneFocus()
+    eq(rawget(c, "zoneFocus"), nil, "focus off")
+    db.chars["Other-Realm"] = nil
+    c.noZonePrompt, c.zoneAutoFollow = savedPrompt, savedFollow
+end)
+
 test("ping modes", function()
     W.Advance(1)
     NS.SelectQuest(100, "Kobold Camp Cleanup", false, true)
@@ -538,12 +573,12 @@ test("dungeon entry: offer dungeon mode, no zone focus switch, tracking is not a
     local oldShow = StaticPopup_Show
     StaticPopup_Show = function(which, a1, a2, data) shown[#shown + 1] = { which = which, a1 = a1, data = data } end
     QuestFocusDB.noDungeonModeAsk = nil
-    QuestFocusDB.zoneFocus = { zone = "Stranglethorn Vale", removed = { [102] = true }, added = {} }
+    NS.CharDB().zoneFocus = { zone = "Stranglethorn Vale", removed = { [102] = true }, added = {} }
     W.instance = { name = "The Deadmines", type = "party", instanceID = 36 }
     W.Fire("PLAYER_ENTERING_WORLD", false, false)
     W.Fire("ZONE_CHANGED_NEW_AREA")
     W.Advance(3)
-    eq(QuestFocusDB.zoneFocus and QuestFocusDB.zoneFocus.zone, "Stranglethorn Vale", "zone focus not switched to the dungeon")
+    eq(NS.CharDB().zoneFocus and NS.CharDB().zoneFocus.zone, "Stranglethorn Vale", "zone focus not switched to the dungeon")
     local offer
     for _, s in ipairs(shown) do
         check(s.which ~= "QUESTFOCUS_ZONESWITCH" and s.which ~= "QUESTFOCUS_ZONEFOCUS", "no zone focus question inside: " .. s.which)
@@ -557,7 +592,7 @@ test("dungeon entry: offer dungeon mode, no zone focus switch, tracking is not a
     eq(#shown, n, "asked once per entry")
     -- accept: zone focus off (its re-tracking is no click), prep on, inside phase
     StaticPopupDialogs.QUESTFOCUS_DUNGEONMODE.OnAccept(nil, offer and offer.data)
-    eq(QuestFocusDB.zoneFocus, nil, "zone focus turned off")
+    eq(NS.CharDB().zoneFocus, nil, "zone focus turned off")
     AddQuestWatch(1)
     if C_QuestLog and C_QuestLog.AddQuestWatch then C_QuestLog.AddQuestWatch(102) end
     W.Advance(1)

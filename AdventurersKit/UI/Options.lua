@@ -388,7 +388,7 @@ local function MinimapTooltip(self)
     local Tip = NS.Style.Tip
     local tt = Tip.Begin(self, "ANCHOR_LEFT", "Adventurer's Kit")
     if state.title then Tip.Line(tt, "Quest: " .. state.title) end
-    local zf = QuestFocusDB and QuestFocusDB.zoneFocus
+    local zf = QuestFocusDB and NS.CharDB().zoneFocus
     Tip.Line(tt, L["Zone focus: "] .. (zf and (zf.zone or "?") or L["off"]), zf and Tip.GOOD or nil)
     Tip.Hints(tt, L["Left click: settings"], L["Right click: zone focus on/off"], L["Drag: move"])
     tt:Show()
@@ -764,7 +764,7 @@ local zoneBtn = zon:Button("", 220, nil, function() end, 2)
 local zoneState = OptLabel(pageZone, "", "GameFontHighlightSmall")
 zoneState:SetPoint("LEFT", zoneBtn, "RIGHT", 10, 0)
 local function RefreshZoneBtn()
-    local zf = QuestFocusDB.zoneFocus
+    local zf = NS.CharDB().zoneFocus
     local here = GetRealZoneText and GetRealZoneText() or GetZoneText() or "?"
     if zf then
         zoneBtn:SetText(L["Turn off zone focus"])
@@ -778,13 +778,13 @@ zoneBtn:SetScript("OnClick", function() ToggleZoneFocus(); RefreshZoneBtn() end)
 zon:OnRefresh(RefreshZoneBtn)
 zon:Check(L["Ask when entering a new zone (focus off)"],
     L["Zone focus is off and you enter a zone where you have quests: a popup asks whether to focus on that zone."],
-    function() return not QuestFocusDB.noZonePrompt end,
-    function(v) QuestFocusDB.noZonePrompt = not v end)
+    function() return not NS.CharDB().noZonePrompt end,
+    function(v) NS.CharDB().noZonePrompt = not v end)
 zon:Check(L["Switch without asking (focus on)"],
     L["Zone focus is on and you enter another zone where you have quests. Off: a popup asks Switch / Keep / Turn off focus. "]
     .. L["On: the tracker switches to the new zone right away. Zones without your quests never change the focus."],
-    function() return QuestFocusDB.zoneAutoFollow end,
-    function(v) QuestFocusDB.zoneAutoFollow = v end)
+    function() return NS.CharDB().zoneAutoFollow end,
+    function(v) NS.CharDB().zoneAutoFollow = v end)
 pageZone:HookScript("OnShow", function() zon:Refresh() end)
 
 opt:SetScript("OnShow", function()

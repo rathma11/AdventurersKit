@@ -1,7 +1,7 @@
 -- Beallitasok exportja / importja (Options > Share settings, /ak export, /ak import).
 -- Szoveg: "AK1:" + sajat, hossz-prefixes formatum. Importnal SAJAT parser olvassa (nincs
 -- loadstring), igy egy kapott szoveg nem futtathat kodot.
--- Ami nem megy at: allapot (panel helye, tempo statisztika, utolso quest...).
+-- Ami nem megy at: allapot (panel helye, zona fokusz, tempo statisztika, utolso quest...).
 -- Karakterfuggo reszek ellenorizve: item valasztasok csak ha a taskadban megvan,
 -- class beallitasok csak azonos classnal.
 local ADDON_NAME, NS = ...
@@ -15,7 +15,7 @@ local PLAIN = {
     "quietChat", "showErrors", "hideMinimap", "fontSize", "panelW", "panelH", "panelScale",
     "macroIcons", "startAttack", "noPing", "pingMode", "noArrow", "noEscortIcon", "nearbyRadius", "noNearbyQuests",
     "noSuggest", "noToast", "noQuestPopup", "noCityMode", "cityNoAuto", "pickupAbove", "pickupBelow",
-    "zoneFocus", "noZonePrompt", "zoneAutoFollow", "modules",
+    "noZonePrompt", "zoneAutoFollow", "modules",
     "noBagGlow", "noBagList", "noUseButton",
     "noBuffAlert", "noBuffWarn", "noFoodPrompt", "buffWarn",
 }
