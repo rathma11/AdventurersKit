@@ -797,6 +797,13 @@ F.UpdateButton = UpdateButton
 -- Osszegzo ablak leallitaskor (DESIGN.md: kis "box" dialog, mint a panel: szekcio fejlecek,
 -- elvalasztok a csoportok kozott, cimke balra / ertek jobbra, lapos NS.Style gombok kozepen)
 ---------------------------------------------------------------------------
+-- Ora rata (egy perc alatt nincs): ertek / ora, vagy nil
+local function PerHour(t, v)
+    if not (t and v) or (t.elapsed or 0) < 60 then return nil end
+    return v / (t.elapsed / 3600)
+end
+F.PerHour = PerHour
+
 -- Az osszegzes adatai csoportokban: { sec = "FEJLEC" } / { label, value, sub = true } / { div = true }
 function F.SummaryData(fd)
     fd = fd or DB()
@@ -815,7 +822,6 @@ function F.SummaryData(fd)
     xrow(L["Duration"], F.FormatTime(t.elapsed))
     xrow(L["XP gained"], Num(t.xp))
     if (t.rested or 0) > 0 then xrow(L["of it rested bonus"], Num(t.rested), true) end
-    xrow(L["XP per hour"], t.xpH and Num(t.xpH) or dim(short and L["- (under 1 min)"] or "-"))
     local lv = (UnitLevel("player") or 0) - (fd.startLevel or UnitLevel("player") or 0)
     if lv > 0 then xrow(L["Levels gained"], ("|cff%s+%d|r  (%d)"):format(HEX.GOOD, lv, UnitLevel("player") or 0)) end
     if t.need then xrow(L["To level"], Num(t.need) .. (t.eta and ("  " .. dim("ETA " .. FormatETA(t.eta))) or "")) end
@@ -846,10 +852,18 @@ function F.SummaryData(fd)
         -- item sor: hoverre az item tooltipje, shift-klikk: link a chatbe, ctrl-klikk: probababu
         out[#out].tip, out[#out].link = "item", it.link
     end
-    local gH, kind = F.GoldPerHour(t)
-    trow(kind == "AH" and L["Gold per hour (AH)"] or L["Gold per hour (vendor)"],
-        gH and F.FormatMoney(gH) or dim(short and L["- (under 1 min)"] or "-"))
-    if kind == "AH" and t.goldH then trow(L["if vendored"], F.FormatMoney(t.goldH), true) end
+    div()
+
+    -- PER HOUR: mindig ugyanazok a sorok (mint a chat masodik sora), hogy a sessionok osszevethetok
+    sec(L["PER HOUR"])
+    local none = dim(short and L["- (under 1 min)"] or "-")
+    local function rnum(v) local r = PerHour(t, v) return r and Num(math.floor(r + 0.5)) or none end
+    local function rmoney(v) local r = PerHour(t, v) return r and F.FormatMoney(r) or none end
+    xrow(L["XP"], rnum(t.xp))
+    xrow(L["Kills"], rnum(fd.killCount or 0))
+    trow(L["Looted gold"], rmoney(t.money))
+    trow(L["Items (vendor)"], rmoney(t.vendor))
+    trow(L["Items (AH)"], src and rmoney(t.best) or dim("-"))
     out.totals = t
     return out
 end
@@ -864,17 +878,34 @@ function F.SummaryLines(fd)
     return out
 end
 
--- egy sor a chatbe
-function F.ChatLine(fd)
+-- Chat osszegzo, ket sor: 1) a session tenyleges osszegei, 2) ora rata. A masodik sor formaja mindig
+-- ugyanaz (nincs AH ar / egy perc alatt: "-"), hogy a sessionok egymassal osszevethetok legyenek.
+function F.ChatLines(fd)
     fd = fd or DB()
     local t = fd and F.Totals(fd)
-    if not t then return "" end
-    return (L["Farm session: %s, %d kills, %s XP (%s/h), looted gold %s, items %s (vendor), %s per hour"]):format(
-        F.FormatTime(t.elapsed), fd.killCount or 0, Num(t.xp), t.xpH and Num(t.xpH) or "-", F.FormatMoney(t.money),
-        F.FormatMoney(t.vendor), (function()
-            local gH, kind = F.GoldPerHour(t)
-            return gH and (F.FormatMoney(gH) .. " (" .. (kind == "AH" and L["AH"] or L["vendor"]) .. ")") or "-"
-        end)())
+    if not t then return "", "" end
+    local src = F.AHSource()
+    local function money(v) return v and F.FormatMoney(v) or "-" end
+    local function num(v) return v and Num(math.floor(v + 0.5)) or "-" end
+    local total = (L["Farm session: %s, %d kills, %s XP, looted gold %s, items %s (vendor) / %s (AH)"]):format(
+        F.FormatTime(t.elapsed), fd.killCount or 0, Num(t.xp), F.FormatMoney(t.money),
+        F.FormatMoney(t.vendor), src and F.FormatMoney(t.best) or "-")
+    local rate = (L["Per hour: %s XP, %s kills, looted gold %s, items %s (vendor) / %s (AH)"]):format(
+        num(PerHour(t, t.xp)), num(PerHour(t, fd.killCount or 0)), money(PerHour(t, t.money)),
+        money(PerHour(t, t.vendor)), src and money(PerHour(t, t.best)) or "-")
+    return total, rate
+end
+
+-- egy sor (debug log, regi hivok): a ket sor egyben
+function F.ChatLine(fd)
+    local a, b = F.ChatLines(fd)
+    return a .. (b ~= "" and (" | " .. b) or "")
+end
+
+local function PrintSummary(fd)
+    local a, b = F.ChatLines(fd)
+    NS.Print(a)
+    NS.Print(b)
 end
 
 local SUM_W, ROW_H = 300, 15
@@ -1076,7 +1107,7 @@ function F.Stop()
     if not (fd and fd.running) then NS.Print(L["No farm session is running."]) return end
     Accumulate()
     NS.Debug("farm", "session stopped: %s", NS.DebugPlain(F.ChatLine(fd)))
-    NS.Print(F.ChatLine(fd))
+    PrintSummary(fd)
     fd.running, fd.view = false, nil
     EnsureTicker()
     UpdateButton()
@@ -1113,7 +1144,7 @@ function F.Command(arg)
     elseif arg == "pause" or arg == "resume" then
         if (arg == "pause") ~= (F.IsPaused() and true or false) then F.TogglePause() end
     elseif arg == "reset" then
-        if F.IsRunning() then Accumulate() NS.Print(F.ChatLine()) end
+        if F.IsRunning() then Accumulate() PrintSummary() end
         F.Start()
     else
         NS.Print(L["  /ak farm - start / stop a farm session; /ak farm pause | resume | reset | show"])

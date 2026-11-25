@@ -1293,12 +1293,24 @@ test("farm session: totals, pause, summary", function()
     local sum = table.concat(F.SummaryLines(fd), "\n")
     for _, want in ipairs({ "TIME AND XP", "KILLS", "LOOT", "Duration", "Mobs killed", "Mangy Wolf: x2", "XP gained",
         "Levels gained", "Raw gold looted", "Items looted", "Items at vendor price", "Items at AH price",
-        "2 at vendor price (no AH price)", "Gold per hour (AH)", "if vendored" }) do
+        "2 at vendor price (no AH price)", "PER HOUR", "Looted gold", "Items (vendor)", "Items (AH)" }) do
         check(contains(sum, want), "summary: " .. want)
     end
-    local sawAH = false
-    for i = before + 1, #W.chat do if contains(W.chat[i], "per hour") and contains(W.chat[i], "(AH)") then sawAH = true end end
-    check(sawAH, "chat line marks gold per hour as AH")
+    check(not contains(sum, "Gold per hour") and not contains(sum, "XP per hour"), "summary: no rates mixed into totals")
+    -- chat: first the session totals (no /h), then a separate per hour line in a fixed format
+    local totalLine, rateLine
+    for i = before + 1, #W.chat do
+        if contains(W.chat[i], "Farm session: ") then totalLine = W.chat[i] end
+        if contains(W.chat[i], "Per hour: ") then rateLine = W.chat[i] end
+    end
+    check(totalLine and not contains(totalLine, "/h") and not contains(totalLine, "per hour")
+        and contains(totalLine, "(vendor) / ") and contains(totalLine, "(AH)"), "chat: totals line without rates")
+    check(rateLine and contains(rateLine, " XP, ") and contains(rateLine, " kills, looted gold ")
+        and contains(rateLine, "(vendor) / ") and contains(rateLine, "(AH)"), "chat: separate per hour line")
+    local a, b = F.ChatLines(fd)
+    eq(F.PerHour({ elapsed = 1800 }, 100), 200, "per hour rate")
+    eq(F.PerHour({ elapsed = 30 }, 100), nil, "no rate under a minute")
+    check(a ~= "" and b ~= "", "ChatLines gives two lines")
     local hit
     for _, it in ipairs(sf.items) do if it.hit and it.hit:IsShown() and it.hit.tipKind == "gold" then hit = it.hit break end end
     check(hit ~= nil, "summary LOOT rows are hoverable")
@@ -1468,8 +1480,8 @@ test("farm session: live counters, rested XP, summary groups", function()
         if e.sec then secs[#secs + 1] = e.sec end
         if e.div then divs = divs + 1 end
     end
-    eq(table.concat(secs, ","), "TIME AND XP,KILLS,LOOT", "summary groups")
-    eq(divs, 2, "dividers between the groups")
+    eq(table.concat(secs, ","), "TIME AND XP,KILLS,LOOT,PER HOUR", "summary groups")
+    eq(divs, 3, "dividers between the groups")
     local sum = table.concat(F.SummaryLines(fd), "\n")
     check(contains(sum, "of it rested bonus: 250"), "summary: rested part")
     check(contains(sum, "Rested XP left: 2,875"), "summary: rested pool left")
