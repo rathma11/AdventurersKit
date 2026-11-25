@@ -448,13 +448,29 @@ function F.PanelLines(t, fd)
     return out
 end
 
--- Szunet / folytatas gomb a farm nezet cimsoraban, a nyilak utan (NS.Style lapos gomb, mint a farm
--- osszegzo gombjai). Ugyanaz, mint /ak farm pause | resume.
+-- Szunet / folytatas gomb a farm nezet cimsoraban, a nyilak utan: a szokasos ikon (|| szunet, > lejatszas),
+-- akkora, mint a nyilak (18px, NS.Style lapos gomb). A "⏸" jel nincs a jatek betukeszleteben, ezert
+-- texturabol: a szunet ket arany csik (SetColorTexture), a lejatszas a chat kinyito haromszoge (zold).
+-- Ugyanaz, mint /ak farm pause | resume.
 local pauseBtn
 function F.UpdatePauseButton(panel, fd)
     if not (panel and S) then return end
     if not pauseBtn then
-        pauseBtn = S.FlatButton(panel, L["Pause"], 58, 16)
+        pauseBtn = S.FlatButton(panel, "", 18, 18)
+        local g = { 1, 0.82, 0 }
+        pauseBtn.bar1 = pauseBtn:CreateTexture(nil, "ARTWORK")
+        pauseBtn.bar1:SetColorTexture(g[1], g[2], g[3], 1)
+        pauseBtn.bar1:SetSize(3, 10)
+        pauseBtn.bar1:SetPoint("CENTER", -2.5, 0)
+        pauseBtn.bar2 = pauseBtn:CreateTexture(nil, "ARTWORK")
+        pauseBtn.bar2:SetColorTexture(g[1], g[2], g[3], 1)
+        pauseBtn.bar2:SetSize(3, 10)
+        pauseBtn.bar2:SetPoint("CENTER", 2.5, 0)
+        pauseBtn.play = pauseBtn:CreateTexture(nil, "ARTWORK")
+        pauseBtn.play:SetTexture("Interface\\ChatFrame\\ChatFrameExpandArrow")
+        pauseBtn.play:SetSize(12, 12)
+        pauseBtn.play:SetPoint("CENTER", 1, 0)
+        pauseBtn.play:SetVertexColor(0.3, 1, 0.5)
         pauseBtn:SetScript("OnClick", function() NS.Loud(F.TogglePause) end)
         pauseBtn:SetScript("OnEnter", function(self)
             GameTooltip:SetOwner(self, "ANCHOR_BOTTOMLEFT")
@@ -474,10 +490,13 @@ function F.UpdatePauseButton(panel, fd)
     end
     fd = fd or DB()
     local paused = fd and fd.paused
-    pauseBtn.text:SetText(paused and ("|cff" .. HEX.GOOD .. L["Resume"] .. "|r") or L["Pause"])
+    pauseBtn.bar1:SetShown(not paused)
+    pauseBtn.bar2:SetShown(not paused)
+    pauseBtn.play:SetShown(paused and true or false)
+    pauseBtn.state = paused and "resume" or "pause"
     pauseBtn:ClearAllPoints()
     if panel.nextBtn then
-        pauseBtn:SetPoint("LEFT", panel.nextBtn, "RIGHT", 6, 0)
+        pauseBtn:SetPoint("LEFT", panel.nextBtn, "RIGHT", 4, 0)
     else
         pauseBtn:SetPoint("LEFT", panel.title, "RIGHT", 6, 0)
     end
@@ -533,7 +552,7 @@ end
 
 function F.FooterText()
     local fd = DB()
-    if fd and fd.paused then return L["Paused: the timer stands. Click Resume (or /ak farm resume)."] end
+    if fd and fd.paused then return L["Paused: the timer stands. Click the play button (or /ak farm resume)."] end
     return L["Hover a row: top items. Stop: the clock button."]
 end
 
