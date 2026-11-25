@@ -473,17 +473,13 @@ function F.UpdatePauseButton(panel, fd)
         pauseBtn.play:SetVertexColor(0.3, 1, 0.5)
         pauseBtn:SetScript("OnClick", function() NS.Loud(F.TogglePause) end)
         pauseBtn:SetScript("OnEnter", function(self)
-            GameTooltip:SetOwner(self, "ANCHOR_BOTTOMLEFT")
             if F.IsPaused() then
-                GameTooltip:SetText(L["Resume"], 1, 1, 1)
-                GameTooltip:AddLine(L["The farm session goes on: the timer runs again and XP, kills and loot count. Same as /ak farm resume."],
-                    0.8, 0.8, 0.8, true)
+                NS.Style.Tip.Simple(self, "ANCHOR_BOTTOMLEFT", L["Resume"],
+                    L["The farm session goes on: the timer runs again and XP, kills and loot count. Same as /ak farm resume."])
             else
-                GameTooltip:SetText(L["Pause"], 1, 1, 1)
-                GameTooltip:AddLine(L["Pauses the farm session: the timer stops and XP, kills and loot don't count until you resume. Same as /ak farm pause."],
-                    0.8, 0.8, 0.8, true)
+                NS.Style.Tip.Simple(self, "ANCHOR_BOTTOMLEFT", L["Pause"],
+                    L["Pauses the farm session: the timer stops and XP, kills and loot don't count until you resume. Same as /ak farm pause."])
             end
-            GameTooltip:Show()
         end)
         pauseBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
         F.pauseBtn = pauseBtn
@@ -563,22 +559,16 @@ function F.GoldPerHour(t)
     return t.goldH, "vendor"
 end
 
--- Tooltip tagolas (DESIGN.md / NS.Style): szekcio fejlec (TT.Sub, arany), uresen elvalasztva; cimke
--- feher (fo sor) vagy szurke (al sor), ertek jobbra; az ora rata halvanyabb, igy az osszeg kiemelkedik;
--- a magyarazat kis szurke betuvel a vegen.
+-- Tooltip tagolas (DESIGN.md "Tooltips", NS.Style.Tip): szekcio cim (feher), uresen elvalasztva; cimke
+-- arany (al sor behuzva), ertek feher jobbra; az ora rata halvanyabb, igy az osszeg kiemelkedik;
+-- a magyarazat a vegen.
 local C_RATE = "888888"      -- per ora: halvany
-local C_SRC = "c8a86a"       -- ar forrasa (Auctionator): tompa arany
-local C_RESTED = "6fa8ff"    -- rested XP: a jatek kek rested szine, olvashatobban
+local C_SRC = "888888"       -- ar forrasa (Auctionator): halvany
 local C_HL = HEX.GOLD or "ffd100" -- kiemelt ertek (ETA)
-local function Section(tt, text, first)
-    if not first then tt:AddLine(" ") end
-    if NS.TT then NS.TT.Sub(tt, text) else tt:AddLine(text, 1, 0.82, 0) end
-end
-local function Row(tt, label, value, sub)
-    local c = sub and 0.72 or 1
-    tt:AddDoubleLine((sub and "  " or "") .. label, value, c, c, c, 1, 1, 1)
-end
-local function Note(tt, text) tt:AddLine(text, 0.55, 0.55, 0.55, true) end
+local Tip = NS.Style.Tip
+local function Section(tt, text, first) Tip.Section(tt, text, first) end
+local function Row(tt, label, value, sub) Tip.Row(tt, (sub and "   " or "") .. label, value) end
+local function Note(tt, text) Tip.Text(tt, text, Tip.DIM) end
 local function Col(hex, s) return "|cff" .. hex .. s .. "|r" end
 
 -- Arany bontas a tooltipbe: Coins / Items / Totals / hogyan szamolja; osszeg es ora rata (1 perc utan)
@@ -605,7 +595,7 @@ function F.GoldBreakdown(tt, t, extra)
     Row(tt, L["If vendored"], money(t.money + t.vendor))
     if src then Row(tt, L["If sold on the AH"], money(t.money + t.best, HEX.GOOD)) end
     local extraNote = extra and extra(tt)
-    tt:AddLine(" ")
+    Tip.Gap(tt)
     if extraNote then Note(tt, extraNote) end
     if src and t.fallback > 0 then
         Note(tt, (L["%d items count at vendor price (no AH price, soulbound, or the AH pays less)."]):format(t.fallback))
@@ -624,7 +614,7 @@ function F.XPBreakdown(tt, t, fd)
     Row(tt, L["Total"], Num(t.xp) .. rate(t.xp))
     Row(tt, L["from kills"], Num(s.killXP) .. rate(s.killXP), true)
     Row(tt, L["base"], Num(s.baseKill), true)
-    if s.rested > 0 then Row(tt, Col(C_RESTED, L["rested bonus"]), Col(C_RESTED, Num(s.rested)), true) end
+    if s.rested > 0 then Row(tt, L["rested bonus"], Num(s.rested), true) end
     Row(tt, L["quests and other"], Num(s.other) .. rate(s.other), true)
 
     Section(tt, L["Pace"])
@@ -647,19 +637,18 @@ function F.XPBreakdown(tt, t, fd)
     else
         Row(tt, L["XP to level"], L["max level"])
     end
-    Row(tt, Col(C_RESTED, L["Rested XP left"]), Col(C_RESTED, Num(s.pool))
+    Row(tt, L["Rested XP left"], Num(s.pool)
         .. (s.poolKills and ("  " .. Col(C_RATE, (L["~%d kills"]):format(s.poolKills))) or ""))
-    tt:AddLine(" ")
+    Tip.Gap(tt)
     Note(tt, L["Kill XP comes from the kill lines in chat; quests and other = the rest. The time to level uses your "]
         .. L["pace without rested XP, plus the rested XP you have left (it doubles kill XP until it runs out)."])
 end
 local function XPTooltip(owner, t, anchor)
     t = t or F.Totals()
     if not t then return end
-    local tt = NS.TT and NS.TT.Begin(owner, anchor or "ANCHOR_LEFT", L["Farm session"], F.FormatTime(t.elapsed))
-    if not tt then GameTooltip:SetOwner(owner, anchor or "ANCHOR_LEFT"); GameTooltip:SetText(L["Farm session"], 1, 1, 1); tt = GameTooltip end
+    local tt = NS.TT.Begin(owner, anchor or "ANCHOR_LEFT", L["Farm session"], F.FormatTime(t.elapsed))
     F.XPBreakdown(tt, t, DB())
-    if NS.TT then NS.TT.Finish(tt) else GameTooltip:Show() end
+    NS.TT.Finish(tt)
 end
 F.XPTooltip = XPTooltip
 
@@ -669,16 +658,15 @@ local function TopItemsTooltip(owner)
     local t = F.Totals()
     if not t then return end
     local fd = DB()
-    local tt = NS.TT and NS.TT.Begin(owner, "ANCHOR_LEFT", L["Farm session"], F.FormatTime(t.elapsed))
-    if not tt then GameTooltip:SetOwner(owner, "ANCHOR_LEFT"); GameTooltip:SetText(L["Farm session"], 1, 1, 1); tt = GameTooltip end
+    local tt = NS.TT.Begin(owner, "ANCHOR_LEFT", L["Farm session"], F.FormatTime(t.elapsed))
     F.GoldBreakdown(tt, t, function()
         Section(tt, L["Top looted items"])
-        if #t.items == 0 then tt:AddLine(L["Nothing looted yet."], 0.72, 0.72, 0.72) end
+        if #t.items == 0 then Tip.Text(tt, L["Nothing looted yet."], Tip.DIM) end
         local src = F.AHSource()
         for i = 1, math.min(5, #t.items) do
             local it = t.items[i]
             tt:AddDoubleLine(("%s x%d"):format(it.link, it.n or 1), F.FormatMoney(src and it.best or it.vendor)
-                .. ((src and it.best > 0) and ("  " .. Col(C_SRC, NS.PriceSourceText(it.src, it.age))) or ""), 1, 1, 1, 1, 1, 1)
+                .. ((src and it.best > 0) and ("  " .. Col(C_SRC, NS.PriceSourceText(it.src, it.age))) or ""), Tip.LABEL[1], Tip.LABEL[2], Tip.LABEL[3], 1, 1, 1)
         end
         local top = F.TopKills(fd, 3)
         if top[1] then
@@ -687,11 +675,8 @@ local function TopItemsTooltip(owner)
         end
         return t.net and (L["Net gold change (vendor, quests, repairs too): %s"]):format(F.FormatMoney(t.net)) or nil
     end)
-    if NS.TT then
-        NS.TT.Finish(tt, L["Looted gold is only money you loot, not vendor sales or quest rewards."])
-    else
-        GameTooltip:Show()
-    end
+    Note(tt, L["Looted gold is only money you loot, not vendor sales or quest rewards."])
+    tt:Show()
 end
 local function GetRow(panel, i)
     local r = rows[i]
@@ -924,10 +909,7 @@ local function SummaryFrame()
         b.text:SetFontObject("GameFontNormal")
         b:SetScript("OnClick", onClick)
         b:SetScript("OnEnter", function(self)
-            GameTooltip:SetOwner(self, "ANCHOR_TOP")
-            GameTooltip:SetText(text, 1, 1, 1)
-            GameTooltip:AddLine(tip, 0.8, 0.8, 0.8, true)
-            GameTooltip:Show()
+            NS.Style.Tip.Simple(self, "ANCHOR_TOP", text, tip)
         end)
         b:SetScript("OnLeave", function() GameTooltip:Hide() end)
         return b
@@ -995,10 +977,9 @@ local function SumItem(i, kind)
                     GameTooltip:Show()
                     return
                 end
-                local tt = NS.TT and NS.TT.Begin(self, "ANCHOR_RIGHT", L["Farm session"], F.FormatTime(t.elapsed))
-                if not tt then GameTooltip:SetOwner(self, "ANCHOR_RIGHT"); GameTooltip:SetText(L["Farm session"], 1, 1, 1); tt = GameTooltip end
+                local tt = NS.TT.Begin(self, "ANCHOR_RIGHT", L["Farm session"], F.FormatTime(t.elapsed))
                 F.GoldBreakdown(tt, t)
-                if NS.TT then NS.TT.Finish(tt) else GameTooltip:Show() end
+                NS.TT.Finish(tt)
             end)
             it.hit:SetScript("OnLeave", function() GameTooltip:Hide() end)
             -- item sor kattintasa: a jatek szokasos modositos klikkje (shift: link a chatbe, ctrl: probababu)

@@ -108,22 +108,23 @@ MakeRow = function(parent)
             local tt = TT.Begin(self, "ANCHOR_LEFT", d.title or "?", TT.Progress(objs, d.done))
             TT.Objectives(tt, objs)
             if d.deferred then
-                tt:AddLine(L["Skipped with the next-quest arrow: at the end of the route for now."], 0.6, 0.6, 0.6, true)
+                NS.Style.Tip.Text(tt, L["Skipped with the next-quest arrow: at the end of the route for now."])
             end
             TT.Finish(tt, L["Click: focus this quest (marker + AKit macro)"])
         elseif d.kind == "zone" then
             local z = d.zone
-            GameTooltip:SetOwner(self, "ANCHOR_LEFT")
-            GameTooltip:SetText(z.zone or "?", 1, 0.82, 0)
-            GameTooltip:AddLine(z.kind == "log" and (L["%d quests from your log are here"]):format(z.count)
-                or (L["%d quests to pick up here for your level"]):format(z.count), 1, 1, 1)
+            local Tip = NS.Style.Tip
+            local tt = Tip.Begin(self, "ANCHOR_LEFT", z.zone or "?")
+            Tip.Text(tt, z.kind == "log" and (L["%d quests from your log are here"]):format(z.count)
+                or (L["%d quests to pick up here for your level"]):format(z.count))
             for i, q in ipairs(z.quests) do
-                if i > 8 then GameTooltip:AddLine("...", 0.6, 0.6, 0.6) break end
-                GameTooltip:AddLine("  " .. (q.level and ("[" .. q.level .. "] ") or "") .. (q.title or "?"), 0.8, 0.8, 0.8)
+                if i > 8 then Tip.Value(tt, "...", Tip.DIM, true) break end
+                Tip.Value(tt, (q.level and ("[" .. q.level .. "] ") or "") .. (q.title or "?"), nil, true)
             end
             local how = z.steps and #z.steps > 0 and NS.TransportStepsText(z.steps) or L["walk"]
-            GameTooltip:AddLine((L["Way: %s, ~%s"]):format(how, P.FormatTime(z.time or 0)), 0.4, 0.8, 1, true)
-            GameTooltip:AddLine(L["Click: marker there"], 0.5, 0.5, 0.5)
+            Tip.Gap(tt)
+            Tip.Line(tt, (L["Way: %s, ~%s"]):format(how, P.FormatTime(z.time or 0)))
+            Tip.Hints(tt, L["Click: marker there"])
             GameTooltip:Show()
         else
             TT.Pickup(self, "ANCHOR_LEFT", d)
@@ -352,15 +353,16 @@ local function RouteHeader()
     b.text:SetJustifyH("LEFT")
     b.text:SetTextColor(0.75, 0.65, 0.45)
     b:SetScript("OnEnter", function(self)
-        GameTooltip:SetOwner(self, "ANCHOR_LEFT")
-        GameTooltip:SetText(L["Route (quest log)"], 1, 0.86, 0.5)
+        local Tip = NS.Style.Tip
+        local tt = Tip.Begin(self, "ANCHOR_LEFT", L["Route (quest log)"])
         for i, s in ipairs(tiRoute) do
-            if i > 15 then GameTooltip:AddLine("...", 0.6, 0.6, 0.6) break end
+            if i > 15 then Tip.Value(tt, "...", Tip.DIM) break end
             local a = s.deferred and 0.5 or 1
             GameTooltip:AddLine(RouteText(i, s), a, a, a)
         end
         if (self.visible or 0) > 0 and #tiRoute > self.visible then
-            GameTooltip:AddLine(L["Scroll the list with the mouse wheel."], 0.45, 0.45, 0.45, true)
+            Tip.Gap(tt)
+            Tip.Text(tt, L["Scroll the list with the mouse wheel."], Tip.DIM)
         end
         GameTooltip:Show()
     end)

@@ -173,10 +173,7 @@ local function OptCheck(label, tip, get, set, parent)
     cb.desc:SetPoint("TOPLEFT", cb.label, "BOTTOMLEFT", 0, -3)
     cb:SetScript("OnClick", function(self) set(self:GetChecked() and true or false) end)
     cb:SetScript("OnEnter", function(self)
-        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        GameTooltip:SetText(label, 1, 1, 1)
-        if tip then GameTooltip:AddLine(tip, nil, nil, nil, true) end
-        GameTooltip:Show()
+        NS.Style.Tip.Simple(self, "ANCHOR_RIGHT", label, tip)
     end)
     cb:SetScript("OnLeave", function() GameTooltip:Hide() end)
     cb.refresh = function() cb:SetChecked(get()) end
@@ -388,15 +385,13 @@ mmBtn:SetScript("OnDragStop", function(self) self:SetScript("OnUpdate", nil) end
 mmBtn:RegisterEvent("PLAYER_LOGIN")
 mmBtn:SetScript("OnEvent", function() UpdateMinimapButton() end)
 local function MinimapTooltip(self)
-    GameTooltip:SetOwner(self, "ANCHOR_LEFT")
-    GameTooltip:SetText("Adventurer's Kit", 0.2, 1, 0.6)
-    if state.title then GameTooltip:AddLine("Quest: " .. state.title, 1, 1, 1) end
+    local Tip = NS.Style.Tip
+    local tt = Tip.Begin(self, "ANCHOR_LEFT", "Adventurer's Kit")
+    if state.title then Tip.Line(tt, "Quest: " .. state.title) end
     local zf = QuestFocusDB and QuestFocusDB.zoneFocus
-    GameTooltip:AddLine(L["Zone focus: "] .. (zf and (zf.zone or "?") or L["off"]), 1, 0.82, 0)
-    GameTooltip:AddLine(L["Left click: settings"], 0.6, 0.6, 0.6)
-    GameTooltip:AddLine(L["Right click: zone focus on/off"], 0.6, 0.6, 0.6)
-    GameTooltip:AddLine(L["Drag: move"], 0.6, 0.6, 0.6)
-    GameTooltip:Show()
+    Tip.Line(tt, L["Zone focus: "] .. (zf and (zf.zone or "?") or L["off"]), zf and Tip.GOOD or nil)
+    Tip.Hints(tt, L["Left click: settings"], L["Right click: zone focus on/off"], L["Drag: move"])
+    tt:Show()
 end
 mmBtn:SetScript("OnEnter", MinimapTooltip)
 mmBtn:SetScript("OnClick", function(self, button)
@@ -508,9 +503,7 @@ spellSlot:SetScript("OnClick", function(_, button)
 end)
 spellSlot:SetScript("OnEnter", function(self)
     if not QuestFocusDB.spell then return end
-    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-    GameTooltip:SetText(QuestFocusDB.spell, 1, 1, 1)
-    GameTooltip:Show()
+    NS.Style.Tip.Simple(self, "ANCHOR_RIGHT", QuestFocusDB.spell)
 end)
 spellSlot:SetScript("OnLeave", function() GameTooltip:Hide() end)
 spellBox:SetScript("OnEnterPressed", function(self) SetSpell(self:GetText()); self:ClearFocus() end)
@@ -641,10 +634,9 @@ for i, name in ipairs(ICON_CHOICES) do
         mac:Refresh()
     end)
     b:SetScript("OnEnter", function(self)
-        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        GameTooltip:SetText(name, 1, 1, 1)
+        local tt = NS.Style.Tip.Begin(self, "ANCHOR_RIGHT", name)
         if fly.kind and NS.MacroIconDefaults[fly.kind] == name then
-            GameTooltip:AddLine(L["default for this state"], 0.6, 0.6, 0.6)
+            NS.Style.Tip.Text(tt, L["default for this state"])
         end
         GameTooltip:Show()
     end)
@@ -731,11 +723,11 @@ for _, k in ipairs(ICON_KINDS) do
         end
     end)
     s:SetScript("OnEnter", function(self)
-        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        GameTooltip:SetText(k.label, 1, 1, 1)
-        GameTooltip:AddLine(NS.MacroIconName(self.kind), 0.6, 0.6, 0.6)
-        GameTooltip:AddLine(L["Click: choose · Right click: default"], 0.45, 0.45, 0.45)
-        GameTooltip:Show()
+        local Tip = NS.Style.Tip
+        local tt = Tip.Begin(self, "ANCHOR_RIGHT", k.label)
+        Tip.Value(tt, NS.MacroIconName(self.kind))
+        Tip.Hints(tt, L["Click: choose · Right click: default"])
+        tt:Show()
     end)
     s:SetScript("OnLeave", function() GameTooltip:Hide() end)
     mac:Place(s, 28, 8)

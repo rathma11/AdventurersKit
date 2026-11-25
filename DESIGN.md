@@ -199,18 +199,38 @@ row:SetScript("OnUpdate", function(self, dt)
 end)
 ```
 
-**Tooltips.** Use `NS.TT` (`UI\Tooltip.lua`) so they all share one structure:
+**Tooltips.** Every tooltip has the same calm look (like a stats tooltip: label left, number right):
+
+- A **white title** on the first line (the game draws it a bit larger). An optional value on the right is white too.
+- Then **label + value rows**: the label is always the same gold (`NORMAL_FONT_COLOR`, `1, 0.82, 0`), left
+  aligned; the value is plain white, right aligned (`AddDoubleLine`). A `label: value` text becomes two columns.
+- A longer sentence (description, note) is one wrapped gold line. A list item or a place is a white line.
+- **Groups are separated by an empty line**; click hints are the last group (`Click` | `marker on the quest giver`).
+- **No rainbow.** Colour only what matters: green = good / done / ready, orange = warning, red = bad / missing.
+  Done or secondary lines may be grey. No blue distances, purple chains or tinted labels.
+
+Use `NS.Style.Tip` (`UI\Style.lua`; Bags / Buffs reach it as `NS.Style.Tip` through `_G.QuestFocusNS`):
 
 ```lua
-local tt = NS.TT.Begin(self, "ANCHOR_RIGHT", title, rightText)  -- white title, grey right side
-NS.TT.Sub(tt, text)    -- gold subtitle
-NS.TT.Info(tt, text)   -- indented blue-grey info line
-NS.TT.Note(tt, text)   -- grey wrapped note
-NS.TT.Finish(tt, L["Click: ..."], L["Right click: ..."])  -- blank line + dark grey hints, Show()
+local Tip = NS.Style.Tip
+local tt = Tip.Begin(self, "ANCHOR_RIGHT", title, rightValue)  -- SetOwner + white title
+Tip.Row(tt, L["Kills"], 12)                 -- gold label, white value (3rd arg: Tip.GOOD / WARN / BAD)
+Tip.Line(tt, (L["Quest giver: %s"]):format(name)) -- "label: value" -> Row if short, else wrapped Text
+Tip.Text(tt, L["A longer description."])    -- wrapped gold line (2nd arg: colour)
+Tip.Value(tt, text)                          -- white line (list item, coordinates)
+Tip.Section(tt, L["Totals"])                -- empty line + white group title (first = true: no empty line)
+Tip.Gap(tt)                                  -- empty line (never two in a row)
+Tip.Hints(tt, L["Click: ..."], L["Right click: ..."])  -- empty line + one row per hint
+tt:Show()
+Tip.Simple(self, "ANCHOR_RIGHT", title, desc, hint...)  -- button tooltip in one call (shows it)
+Tip.Hi(text, "good")                         -- colour code inside a value: "good" / "warn" / "bad" / "dim"
 ```
 
-A simple button tooltip is `SetText(title, 1, 1, 1)` and `AddLine(desc, 0.8, 0.8, 0.8, true)`. Every
-`OnEnter` has `OnLeave = GameTooltip:Hide()`.
+Quest tooltips use `NS.TT` (`UI\Tooltip.lua`), built on `Tip`: `TT.Begin`, `TT.Objective(s)` (gold objective,
+white distance, green when selected), `TT.Info` (indented white line), `TT.Sub` / `TT.Note` (= `Tip.Line`),
+`TT.Finish(tt, hints...)` (= `Tip.Hints` + `Show`), `TT.Pickup`. Game item / spell tooltips
+(`SetItemByID`, `SetBagItem`) stay as they are; our lines go after a `Tip.Gap`. Every `OnEnter` has
+`OnLeave = GameTooltip:Hide()`.
 
 **Drop-down menu** (city list directions): a box backdrop with bg `0.06, 0.05, 0.03, 0.96` and a gold
 border at 1, `DIALOG` strata, 170px wide. Rows are 18px with a 14px icon, a left label and a right
@@ -252,7 +272,7 @@ distance, and `BTN_HL` hover. The menu is in `UISpecialFrames`.
 3. Make it draggable and clamped: `S.Draggable(f, "myPos")` + `S.RestorePos(f, "myPos")` on load; right click resets where it makes sense.
 4. Fixed size; long content scrolls with `NS.AttachScrollBar`, and rows use `S.RowHighlight`.
 5. Buttons: `S.FlatButton` / `S.ActionButton` + `S.ButtonRow` (dialog answers) / `S.Segmented` / `S.ClearButton` / `S.IconButton`, never the red `UIPanelButtonTemplate` inside our frames (the Blizzard Options page itself may use it).
-6. Tooltips with `NS.TT` (or the simple white title + grey line), and an `OnLeave` that hides them.
+6. Tooltips with `NS.Style.Tip` (white title, gold labels, white values; `Tip.Simple` for a button), and an `OnLeave` that hides them.
 7. Nothing secure in combat; defer to `PLAYER_REGEN_ENABLED`.
 8. Add an Options switch for it. Save its position in `QuestFocusDB`, and per-character data in `NS.CharDB()`.
 9. Add it to `UISpecialFrames` if Esc should close it.

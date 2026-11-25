@@ -386,35 +386,34 @@ local function Line(i)
     r:SetScript("OnEnter", function(self)
         local d = self.data
         if not d then return end
-        GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+        local Tip = NS.Style.Tip
+        local tt
         if d.kind == "q" then
-            GameTooltip:SetText(("[%s] %s"):format(tostring(d.level or "?"), d.title or "?"), 1, 1, 1)
+            tt = Tip.Begin(self, "ANCHOR_LEFT", ("[%s] %s"):format(tostring(d.level or "?"), d.title or "?"))
             local kd = ins.info and ins.info.quests
             for _, x in ipairs(kd or {}) do
-                if x.qid == d.qid and x.note then GameTooltip:AddLine(x.note, 0.7, 0.7, 0.7, true) end
+                if x.qid == d.qid and x.note then Tip.Text(tt, x.note) end
             end
-            if d.done then GameTooltip:AddLine(L["Ready to turn in"], 0.4, 1, 0.4) end
+            if d.done then Tip.Text(tt, L["Ready to turn in"], Tip.GOOD) end
         elseif d.kind == "pick" then
-            GameTooltip:SetText(("[%s] %s"):format(tostring(d.level or "?"), d.name or "?"), 1, 0.82, 0)
-            GameTooltip:AddLine(L["Pick up inside the dungeon"], 1, 1, 0.4)
-            if d.hint then GameTooltip:AddLine(d.hint, 0.8, 0.8, 0.8, true) end
-            if d.note and d.note ~= d.hint then GameTooltip:AddLine(d.note, 0.7, 0.7, 0.7, true) end
+            tt = Tip.Begin(self, "ANCHOR_LEFT", ("[%s] %s"):format(tostring(d.level or "?"), d.name or "?"))
+            Tip.Text(tt, L["Pick up inside the dungeon"])
+            Tip.Value(tt, d.hint)
+            if d.note and d.note ~= d.hint then Tip.Text(tt, d.note) end
         elseif d.kind == "missed" then
-            GameTooltip:SetText(L["Missed outside"], 0.7, 0.7, 0.7)
-            GameTooltip:AddLine(L["These start outside the dungeon; pick them up next time."], 0.6, 0.6, 0.6, true)
+            tt = Tip.Begin(self, "ANCHOR_LEFT", L["Missed outside"])
+            Tip.Text(tt, L["These start outside the dungeon; pick them up next time."])
+            Tip.Gap(tt)
             for _, x in ipairs(d.list) do
-                GameTooltip:AddLine(("[%s] %s"):format(tostring(x.level or "?"), x.name or "?")
-                    .. (x.giver and ("  |cff888888" .. x.giver .. "|r") or ""), 0.9, 0.9, 0.9, true)
+                Tip.Row(tt, ("[%s] %s"):format(tostring(x.level or "?"), x.name or "?"), x.giver)
             end
         else
             local TT = NS.TT
+            tt = Tip.Begin(self, "ANCHOR_LEFT", d.o.desc or "?")
             if TT and TT.Objective then
-                GameTooltip:SetText(d.o.desc or "?", 1, 1, 1, true)
                 pcall(TT.Objective, GameTooltip, d.o, { sources = 6 })
-            else
-                GameTooltip:SetText(d.o.desc or "?", 1, 1, 1, true)
             end
-            if d.hint then GameTooltip:AddLine(d.hint, 1, 0.82, 0.4, true) end
+            Tip.Text(tt, d.hint)
         end
         GameTooltip:Show()
     end)

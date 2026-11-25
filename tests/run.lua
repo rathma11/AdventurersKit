@@ -1310,7 +1310,7 @@ test("farm session: totals, pause, summary", function()
     check(contains(tip, "|cff888888") and contains(tip, "/h|r"), "per hour values in grey")
     local ahTotal = lines[at("If sold on the AH") or 0] or ""
     check(contains(ahTotal, "|cff33ff99"), "AH total in green")
-    check(contains(tip, "|cffc8a86a(Auctionator)|r"), "price source in a muted accent")
+    check(contains(tip, "|cff888888(Auctionator)|r"), "price source in grey")
     GameTooltip:Hide()
     W.FireScript(NS.panel.statBoxes[3], "OnEnter")
     check(contains(table.concat(GameTooltip.__lines or {}, "\n"), "If sold on the AH"), "stat box 3 hover: breakdown")
@@ -1489,8 +1489,8 @@ test("farm session: live counters, rested XP, summary groups", function()
         "XP per kill", "Kills to level", "Time to level", "without the rested XP", "Rested XP left", "this session", "Pace" }) do
         check(contains(xtip, want), "XP tooltip: " .. want)
     end
-    -- 0.8.8: rested in the rested-XP blue, the time to level highlighted
-    check(contains(xtip, "|cff6fa8ffrested bonus|r"), "rested in blue")
+    -- tooltip rule (DESIGN.md "Tooltips"): no extra colours on labels, only the time to level highlighted
+    check(not contains(xtip, "|cff6fa8ff"), "rested not tinted")
     check(contains(xtip, "Time to level | |cffffd100"), "time to level highlighted")
     GameTooltip:Hide()
     local row1
@@ -2274,6 +2274,31 @@ test("AH quest items: list closed when the AH opens", function()
     check(A.tab:IsShown(), "tab shown")
     check(not A.frame:IsShown(), "list closed on the next AH visit")
     W.Fire("AUCTION_HOUSE_CLOSED")
+end)
+
+test("tooltip helper: title, label | value rows, gaps, hints", function()
+    local Tip = NS.Style.Tip
+    local owner = CreateFrame("Button", nil, UIParent)
+    local tt = Tip.Begin(owner, "ANCHOR_RIGHT", "Title", "5")
+    Tip.Line(tt, "Quest giver: Bob")
+    Tip.Line(tt, "A sentence. With a colon: in it that is far too long to be a two column row at all")
+    Tip.Gap(tt); Tip.Gap(tt)
+    Tip.Row(tt, "Kills", 12)
+    Tip.Hints(tt, "Click: open / close the list. Drag: move it")
+    Tip.Hints(tt, "Right click: reset")
+    local l = GameTooltip.__lines or {}
+    eq(l[1], "Title | 5", "title with a right value")
+    eq(l[2], "Quest giver | Bob", "label: value becomes two columns")
+    check(contains(l[3] or "", "A sentence."), "long text stays one line")
+    eq(l[4], " ", "gap")
+    eq(l[5], "Kills | 12", "row")
+    eq(l[6], " ", "one gap before the hints")
+    eq(l[7], "Click | open / close the list", "hint 1")
+    eq(l[8], "Drag | move it", "hint 2")
+    eq(l[9], "Right click | reset", "a second Hints call adds no new gap")
+    eq(#l, 9, "line count")
+    eq(Tip.Hi("x", "good"), "|cff33ff99x|r", "good highlight")
+    GameTooltip:Hide()
 end)
 
 test("no errors logged by the addon", function()

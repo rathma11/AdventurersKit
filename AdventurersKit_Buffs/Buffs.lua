@@ -918,9 +918,7 @@ for i = 1, #SLOTS + MAX_CUSTOM + 3 do -- +3: kinti figyelmeztetesek (taska, javi
         if NS.ToggleBuffFlyout then NS.ToggleBuffFlyout(b, self) end
     end)
     b.arrow:SetScript("OnEnter", function(self)
-        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        GameTooltip:SetText(L["Choose another one"], 1, 1, 1)
-        GameTooltip:Show()
+        NS.Style.Tip.Simple(self, "ANCHOR_RIGHT", L["Choose another one"])
     end)
     b.arrow:SetScript("OnLeave", function() GameTooltip:Hide() end)
     -- hany darab van meg a taskaban (item alapu buffoknal)
@@ -1006,16 +1004,10 @@ for i = 1, #SLOTS + MAX_CUSTOM + 3 do -- +3: kinti figyelmeztetesek (taska, javi
     end)
     b.off:SetScript("OnEnter", function(self)
         if b.slot and b.slot.warnRow then
-            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-            GameTooltip:SetText(L["Hide until fixed"], 1, 1, 1)
-            GameTooltip:AddLine(L["Turn these warnings off: Options > Buffs."], 0.7, 0.7, 0.7, true)
-            GameTooltip:Show()
+            NS.Style.Tip.Simple(self, "ANCHOR_RIGHT", L["Hide until fixed"], L["Turn these warnings off: Options > Buffs."])
             return
         end
-        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        GameTooltip:SetText(L["Don't watch this"], 1, 1, 1)
-        GameTooltip:AddLine(L["You can tick it again on the Buffs tab of the options."], 0.7, 0.7, 0.7, true)
-        GameTooltip:Show()
+        NS.Style.Tip.Simple(self, "ANCHOR_RIGHT", L["Don't watch this"], L["You can tick it again on the Buffs tab of the options."])
     end)
     b.off:SetScript("OnLeave", function() GameTooltip:Hide() end)
     -- item / spell huzasa az ikonra: ez lesz a beallitott
@@ -1063,26 +1055,26 @@ for i = 1, #SLOTS + MAX_CUSTOM + 3 do -- +3: kinti figyelmeztetesek (taska, javi
         local s = self.slot or slot
         if s and s.warnRow then
             GameTooltip:SetText(s.label, 1, 1, 1)
-            GameTooltip:AddLine(self.info or "", 1, 0.82, 0, true)
+            NS.Style.Tip.Text(GameTooltip, self.info)
             local ok, p, d = pcall(NS.NearestTownsfolk, s.kind)
-            if ok and p then GameTooltip:AddLine((L["Nearest: %s (%d yd)"]):format(p.name or "?", d or 0), 0.8, 0.8, 0.8) end
-            GameTooltip:AddLine(L["Click: marker on the nearest one"], 0.5, 0.5, 0.5)
+            if ok and p then NS.Style.Tip.Line(GameTooltip, (L["Nearest: %s (%d yd)"]):format(p.name or "?", d or 0)) end
+            NS.Style.Tip.Hints(GameTooltip, L["Click: marker on the nearest one"])
             GameTooltip:Show()
             return
         end
         if self.info then
             GameTooltip:SetText(s.label, 1, 1, 1)
-            GameTooltip:AddLine(self.info, 1, 0.82, 0, true)
+            NS.Style.Tip.Text(GameTooltip, self.info)
             if not s.customSpell then
-                GameTooltip:AddLine(L["Click: choose one · or drag an item here"], 0.5, 0.5, 0.5)
+                NS.Style.Tip.Hints(GameTooltip, L["Click: choose one · or drag an item here"])
             end
         elseif self.spellName then
             GameTooltip:SetText(self.spellName, 1, 1, 1)
-            GameTooltip:AddLine(L["Click: cast it on yourself"], 0.5, 0.5, 0.5)
+            NS.Style.Tip.Hints(GameTooltip, L["Click: cast it on yourself"])
         else
             if self.itemId then GameTooltip:SetItemByID(self.itemId) end
-            GameTooltip:AddLine(s.hand == 17 and L["Click: apply to off-hand weapon"]
-                or s.hand and L["Click: apply to main hand weapon"] or L["Click: use"], 0.5, 0.5, 0.5)
+            NS.Style.Tip.Hints(GameTooltip, s.hand == 17 and L["Click: apply to off-hand weapon"]
+                or s.hand and L["Click: apply to main hand weapon"] or L["Click: use"])
         end
         GameTooltip:Show()
     end)
@@ -1785,7 +1777,7 @@ local function FlyBtn(i)
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
         if self.act.kind == "spell" then GameTooltip:SetText(self.act.name, 1, 1, 1)
         else GameTooltip:SetItemByID(self.act.id) end
-        GameTooltip:AddLine(L["Click: use it and make it the default"], 0.5, 0.5, 0.5)
+        NS.Style.Tip.Hints(GameTooltip, L["Click: use it and make it the default"])
         GameTooltip:Show()
     end)
     f:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -1980,7 +1972,7 @@ local function OpenChooser(anchor, slot)
                 GameTooltip:SetOwner(self, "ANCHOR_TOP")
                 if self.act.kind == "spell" then GameTooltip:SetText(self.act.name, 1, 1, 1)
                 else GameTooltip:SetItemByID(self.act.id) end
-                GameTooltip:AddLine(L["Click: use this one"], 0.5, 0.5, 0.5)
+                NS.Style.Tip.Hints(GameTooltip, L["Click: use this one"])
                 GameTooltip:Show()
             end)
             b:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -2065,9 +2057,7 @@ local function GetRow(i)
         RefreshList()
     end)
     r.check:SetScript("OnEnter", function(self)
-        GameTooltip:SetOwner(self, "ANCHOR_TOP")
-        GameTooltip:SetText(L["Watch this buff"], 1, 1, 1)
-        GameTooltip:Show()
+        NS.Style.Tip.Simple(self, "ANCHOR_TOP", L["Watch this buff"])
     end)
     r.check:SetScript("OnLeave", function() GameTooltip:Hide() end)
     r.icon = CreateFrame("Button", nil, r)
@@ -2114,10 +2104,7 @@ local function GetRow(i)
     end)
     r.min:SetScript("OnEscapePressed", function(self) self:SetText(r.slot and Minutes(r.slot) or ""); self:ClearFocus() end)
     r.min:SetScript("OnEnter", function(self)
-        GameTooltip:SetOwner(self, "ANCHOR_TOP")
-        GameTooltip:SetText(L["Remind this many minutes before it runs out"], 1, 1, 1)
-        GameTooltip:AddLine(L["0 = only when the buff is missing. Enter to save."], 0.7, 0.7, 0.7, true)
-        GameTooltip:Show()
+        NS.Style.Tip.Simple(self, "ANCHOR_TOP", L["Remind this many minutes before it runs out"], L["0 = only when the buff is missing. Enter to save."])
     end)
     r.min:SetScript("OnLeave", function() GameTooltip:Hide() end)
     r.close:SetScript("OnClick", function()
@@ -2129,9 +2116,7 @@ local function GetRow(i)
         RefreshList()
     end)
     r.close:SetScript("OnEnter", function(self)
-        GameTooltip:SetOwner(self, "ANCHOR_TOP")
-        GameTooltip:SetText(L["Remove this item"], 1, 1, 1)
-        GameTooltip:Show()
+        NS.Style.Tip.Simple(self, "ANCHOR_TOP", L["Remove this item"])
     end)
     r.close:SetScript("OnLeave", function() GameTooltip:Hide() end)
     -- ikon: kattintas = valaszto, jobb klikk = automatikus, huzas = item / spell beallitasa
@@ -2185,13 +2170,13 @@ local function GetRow(i)
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         GameTooltip:SetText(s.label, 1, 1, 1)
         if s.stacks then
-            GameTooltip:AddLine((L["Needs %d stacks of the buff (spell %d)."]):format(s.stacks, s.spellId), 0.7, 0.7, 0.7)
+            NS.Style.Tip.Text(GameTooltip, (L["Needs %d stacks of the buff (spell %d)."]):format(s.stacks, s.spellId))
         end
         if s.custom then
-            GameTooltip:AddLine(L["The buff is learned the first time you use the item from the reminder."], 0.7, 0.7, 0.7, true)
+            NS.Style.Tip.Text(GameTooltip, L["The buff is learned the first time you use the item from the reminder."])
         else
-            GameTooltip:AddLine(s.key == "food" and L["Click: choose food from your bags"]
-                or L["Click: choose · Drag: set · Right click: automatic"], 0.5, 0.5, 0.5)
+            NS.Style.Tip.Hints(GameTooltip, s.key == "food" and L["Click: choose food from your bags"]
+                or L["Click: choose · Drag: set · Right click: automatic"])
         end
         GameTooltip:Show()
     end)
@@ -2362,7 +2347,7 @@ local function RefreshAuraButtons(filter)
             b:SetScript("OnEnter", function(self)
                 GameTooltip:SetOwner(self, "ANCHOR_TOP")
                 GameTooltip:SetText(self.aura.name, 1, 1, 1)
-                if self.aura.id then GameTooltip:AddLine("spell " .. self.aura.id, 0.6, 0.6, 0.6) end
+                if self.aura.id then NS.Style.Tip.Row(GameTooltip, "spell", self.aura.id) end
                 GameTooltip:Show()
             end)
             b:SetScript("OnLeave", function() GameTooltip:Hide() end)

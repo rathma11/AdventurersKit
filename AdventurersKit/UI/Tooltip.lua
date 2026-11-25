@@ -1,18 +1,18 @@
--- QuestFocus: kozos tooltip epito. Minden QuestFocus tooltip (panel sorok, javaslatok,
--- popupok, quest log) ugyanazt a szerkezetet es szineket hasznalja:
---   Cim (feher)                         jobb oldal (szurke: haladas / tavolsag)
---   Alcim (arany)
---   [ikon] objective                    tavolsag (kek)
---        forrasok (halvany)
---        hely  ·  hatralevo ido (kek)
---   megjegyzes (szurke)
+-- QuestFocus: kozos tooltip epito a quest tooltipekhez (panel sorok, javaslatok, popupok, quest
+-- log). A kinezet a NS.Style.Tip (UI\Style.lua, DESIGN.md "Tooltips"):
+--   Cim (feher)                         jobb oldal (feher: haladas / tavolsag)
+--   Cimke (arany)                       ertek (feher)
+--   [ikon] objective (arany)            tavolsag (feher)
+--        forrasok, hely  ·  hatralevo ido (feher, behuzva)
+--   megjegyzes (arany)
 --   (ures sor)
---   kattintas tippek (sotetszurke)
+--   Click                               mit csinal
 local ADDON_NAME, NS = ...
 local L = NS.L
 NS.C = NS.C or {}
 local C = NS.C
 local FindNearest, ItemSourceLines, ZoneName = C.FindNearest, C.ItemSourceLines, C.ZoneName
+local Tip = NS.Style.Tip
 
 local TT = {}
 NS.TT = TT
@@ -24,31 +24,16 @@ local INDENT = "     "
 
 -- Uj tooltip: cim + (opcionalis) jobb oldali szoveg
 function TT.Begin(owner, anchor, title, right)
-    local tt = GameTooltip
-    tt:SetOwner(owner, anchor or "ANCHOR_LEFT")
-    tt:ClearLines()
-    if right and right ~= "" then
-        tt:AddDoubleLine(title or "?", right, 1, 1, 1, 0.75, 0.75, 0.75)
-    else
-        tt:AddLine(title or "?", 1, 1, 1)
-    end
-    return tt
+    return Tip.Begin(owner, anchor or "ANCHOR_LEFT", title, right)
 end
 
-function TT.Sub(tt, text) if text then tt:AddLine(text, 1, 0.82, 0, true) end end
-function TT.Info(tt, text) if text then tt:AddLine(INDENT .. text, 0.55, 0.7, 0.9) end end
-function TT.Note(tt, text) if text then tt:AddLine(text, 0.6, 0.6, 0.6, true) end end
+function TT.Sub(tt, text) Tip.Line(tt, text) end
+function TT.Info(tt, text) if text then tt:AddLine(INDENT .. text, 1, 1, 1) end end
+function TT.Note(tt, text) Tip.Line(tt, text) end
 
 -- Kattintas tippek a vegen, egy ures sorral elvalasztva; utana Show
 function TT.Finish(tt, ...)
-    local n = select("#", ...)
-    if n > 0 then
-        tt:AddLine(" ")
-        for i = 1, n do
-            local h = select(i, ...)
-            if h then tt:AddLine(h, 0.45, 0.45, 0.45) end
-        end
-    end
+    Tip.Hints(tt, ...)
     tt:Show()
 end
 
@@ -74,14 +59,13 @@ end
 function TT.Objective(tt, o, opts)
     opts = opts or {}
     if o.completed then
-        tt:AddLine(ICON_DONE .. o.desc, 0.5, 0.5, 0.5)
+        tt:AddLine(ICON_DONE .. o.desc, Tip.DIM[1], Tip.DIM[2], Tip.DIM[3])
         return
     end
     local p, dist = FindNearest(o.sources)
     local icon = o.turnIn and ICON_TI or ICON_TODO
-    local r, g, b = 1, 0.82, 0
-    if opts.highlight then r, g, b = 0.2, 1, 0.6 end
-    tt:AddDoubleLine(icon .. o.desc, dist and ("%d yd"):format(dist) or "", r, g, b, 0.6, 0.8, 1)
+    local c = opts.highlight and Tip.GOOD or Tip.LABEL
+    tt:AddDoubleLine(icon .. o.desc, dist and ("%d yd"):format(dist) or "", c[1], c[2], c[3], 1, 1, 1)
     -- Forrasok (behuzva, ismetles nelkul)
     local limit, seen = opts.sources or 3, {}
     if o.itemId then
@@ -89,7 +73,7 @@ function TT.Objective(tt, o, opts)
             local t = l[1]:gsub("%s*%(on the ground / in an object%)", "")
             if not seen[t] then
                 seen[t] = true
-                tt:AddLine(INDENT .. t, l[2] * 0.85, l[3] * 0.85, l[4] * 0.85)
+                tt:AddLine(INDENT .. t, 1, 1, 1)
             end
         end
     elseif not o.turnIn then
@@ -101,7 +85,7 @@ function TT.Objective(tt, o, opts)
                 names[#names + 1] = s.name
             end
         end
-        if #names > 0 then tt:AddLine(INDENT .. table.concat(names, ", "), 0.85, 0.85, 0.85, true) end
+        if #names > 0 then tt:AddLine(INDENT .. table.concat(names, ", "), 1, 1, 1, true) end
     end
     local info = {}
     info[#info + 1] = TT.Where(p)
@@ -124,17 +108,17 @@ function TT.Pickup(owner, anchor, d, extraNote)
     local dAbbr, dRaid
     if NS.QuestDungeon then dAbbr, dRaid = NS.QuestDungeon(d.quest, d.qid) end
     if dAbbr then
-        TT.Info(tt, dRaid and ("|cffc070ff" .. (L["Raid quest (%s) - needs a raid group"]):format(dAbbr) .. "|r")
-            or ("|cffff7040" .. (L["Dungeon quest (%s) - needs a group"]):format(dAbbr) .. "|r"))
+        Tip.Text(tt, dRaid and (L["Raid quest (%s) - needs a raid group"]):format(dAbbr)
+            or (L["Dungeon quest (%s) - needs a group"]):format(dAbbr), dRaid and Tip.BAD or Tip.WARN)
     end
     -- XP, lanc, itemmel indul (Planner\City.lua: NS.QuestExtraInfo)
     local info = NS.QuestExtraInfo and d.qid and NS.QuestExtraInfo(d.qid, d.quest)
     if info then
-        if info.xp then TT.Info(tt, ("|cffd8c070%s|r"):format(NS.XpText(info.xp))) end
+        if info.xp then TT.Info(tt, NS.XpText(info.xp)) end
         if info.chainPos then
-            TT.Info(tt, ("|cffb48cff" .. L["Quest chain: part %d of %d"] .. "|r"):format(info.chainPos, info.chainLen))
+            Tip.Line(tt, (L["Quest chain: part %d of %d"]):format(info.chainPos, info.chainLen))
         end
-        if info.byItem then TT.Info(tt, "|cffff9933" .. L["Can also be started by an item"] .. "|r") end
+        if info.byItem then TT.Info(tt, L["Can also be started by an item"]) end
     end
     TT.Note(tt, extraNote)
     TT.Finish(tt, L["Click: marker on the quest giver"])

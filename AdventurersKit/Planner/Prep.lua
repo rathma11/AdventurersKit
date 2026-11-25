@@ -343,45 +343,46 @@ local function Line(i)
     r:SetScript("OnEnter", function(self)
         local d = self.data
         if not d then return end
-        GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+        local Tip = NS.Style.Tip
+        local tt, clickHint
         if d.kind == "note" then
-            GameTooltip:SetText(L["Quests that start inside the dungeon"], 1, 0.82, 0)
+            tt = Tip.Begin(self, "ANCHOR_LEFT", L["Quests that start inside the dungeon"])
             for _, x in ipairs(d.list) do
-                GameTooltip:AddLine(("[%s] %s"):format(tostring(x.level or "?"), x.name or "?"), 1, 1, 1)
-                if x.giver then GameTooltip:AddLine("    " .. x.giver, 0.7, 0.7, 0.7, true) end
+                Tip.Value(tt, ("[%s] %s"):format(tostring(x.level or "?"), x.name or "?"))
+                if x.giver then Tip.Value(tt, x.giver, Tip.DIM, true) end
             end
-            GameTooltip:AddLine(L["Inside, the panel lists them where they come in the run."], 0.5, 0.5, 0.5, true)
+            Tip.Gap(tt)
+            Tip.Text(tt, L["Inside, the panel lists them where they come in the run."])
             GameTooltip:Show()
             return
         else
-            GameTooltip:SetText(("[%s] %s"):format(tostring(d.level or "?"), d.name or "?"), 1, 1, 1)
+            tt = Tip.Begin(self, "ANCHOR_LEFT", ("[%s] %s"):format(tostring(d.level or "?"), d.name or "?"))
             if d.chainFor then
-                GameTooltip:AddLine((L["Quest chain step %d/%d for: %s"]):format(d.chainIdx or 1, d.chainN or 1,
-                    table.concat(d.chainFor, ", ")), 0.71, 0.55, 1, true)
+                Tip.Line(tt, (L["Quest chain step %d/%d for: %s"]):format(d.chainIdx or 1, d.chainN or 1,
+                    table.concat(d.chainFor, ", ")))
             end
             if d.kind == "have" then
-                GameTooltip:AddLine(L["Already in your quest log"], 0.4, 1, 0.4)
+                Tip.Text(tt, L["Already in your quest log"], Tip.GOOD)
             elseif d.kind == "later" then
-                GameTooltip:AddLine(L["You can't pick this up yet."], 1, 0.5, 0.3)
+                Tip.Text(tt, L["You can't pick this up yet."], Tip.WARN)
                 if d.requires and d.requires > (UnitLevel("player") or 1) then
-                    GameTooltip:AddLine((L["Requires level %d"]):format(d.requires), 0.8, 0.8, 0.8)
+                    Tip.Text(tt, (L["Requires level %d"]):format(d.requires))
                 end
-                if d.giver then GameTooltip:AddLine(d.giver, 0.6, 0.6, 0.6, true) end
+                if d.giver then Tip.Value(tt, d.giver) end
             else
-                if d.requires then GameTooltip:AddLine((L["Requires level %d"]):format(d.requires), 0.8, 0.8, 0.8) end
-                if d.giver then GameTooltip:AddLine((L["Quest giver: %s"]):format(d.giver), 0.8, 0.8, 0.8, true) end
-                if d.note and d.note ~= d.giver then GameTooltip:AddLine(d.note, 0.6, 0.6, 0.6, true) end
+                if d.requires then Tip.Text(tt, (L["Requires level %d"]):format(d.requires)) end
+                if d.giver then Tip.Line(tt, (L["Quest giver: %s"]):format(d.giver)) end
+                if d.note and d.note ~= d.giver then Tip.Text(tt, d.note) end
                 if d.point then
-                    GameTooltip:AddLine(("%s %.1f, %.1f"):format(NS.ZoneName(d.point.map), d.point.x, d.point.y), 1, 1, 1)
-                    local tl = TravelLine(d.point)
-                    if tl then GameTooltip:AddLine(tl, 0.4, 0.8, 1, true) end
-                    GameTooltip:AddLine(L["Click: marker on the quest giver"], 0.5, 0.5, 0.5)
+                    Tip.Value(tt, ("%s %.1f, %.1f"):format(NS.ZoneName(d.point.map), d.point.x, d.point.y))
+                    Tip.Line(tt, TravelLine(d.point))
+                    clickHint = L["Click: marker on the quest giver"]
                 else
-                    GameTooltip:AddLine(L["No known location for the quest giver."], 1, 0.4, 0.4, true)
+                    Tip.Text(tt, L["No known location for the quest giver."], Tip.BAD)
                 end
             end
         end
-        GameTooltip:AddLine(L["Right click: back to automatic (nearest quest giver, then the entrance)"], 0.5, 0.5, 0.5, true)
+        Tip.Hints(tt, clickHint, L["Right click: back to automatic (nearest quest giver, then the entrance)"])
         GameTooltip:Show()
     end)
     r:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -407,17 +408,16 @@ end
 
 local function EntranceTooltip(owner)
     local d = prep.entrance
-    GameTooltip:SetOwner(owner, "ANCHOR_BOTTOMLEFT")
-    GameTooltip:SetText((L["%s entrance"]):format(prep.dungeon or "?"), 1, 0.6, 0.45)
+    local Tip = NS.Style.Tip
+    local tt = Tip.Begin(owner, "ANCHOR_BOTTOMLEFT", (L["%s entrance"]):format(prep.dungeon or "?"))
     if d and d.point then
-        GameTooltip:AddLine(("%s %.1f, %.1f"):format(NS.ZoneName(d.point.map), d.point.x, d.point.y), 1, 1, 1)
-        if d.dist then GameTooltip:AddLine(YdText(math.floor(d.dist + 0.5)), 1, 1, 1) end
-        if d.detail then GameTooltip:AddLine(d.detail, 0.8, 0.8, 0.8, true) end
-        local tl = TravelLine(d.point)
-        if tl then GameTooltip:AddLine(tl, 0.4, 0.8, 1, true) end
-        GameTooltip:AddLine(L["Click: the entrance on the world map (and the marker on it)"], 0.5, 0.5, 0.5, true)
+        Tip.Value(tt, ("%s %.1f, %.1f"):format(NS.ZoneName(d.point.map), d.point.x, d.point.y))
+        if d.dist then Tip.Value(tt, YdText(math.floor(d.dist + 0.5))) end
+        Tip.Text(tt, d.detail)
+        Tip.Line(tt, TravelLine(d.point))
+        Tip.Hints(tt, L["Click: the entrance on the world map (and the marker on it)"])
     else
-        GameTooltip:AddLine(L["No known entrance location."], 1, 0.4, 0.4)
+        Tip.Text(tt, L["No known entrance location."], Tip.BAD)
     end
     GameTooltip:Show()
 end
@@ -465,10 +465,8 @@ else
     lfgBtn.tex:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 end
 lfgBtn:SetScript("OnEnter", function(self)
-    GameTooltip:SetOwner(self, "ANCHOR_BOTTOMLEFT")
-    GameTooltip:SetText(L["Looking For Group"], 1, 0.82, 0)
-    GameTooltip:AddLine((L["Opens the game's group finder, to find a group for %s."]):format(prep.dungeon or "?"), 0.8, 0.8, 0.8, true)
-    GameTooltip:Show()
+    NS.Style.Tip.Simple(self, "ANCHOR_BOTTOMLEFT", L["Looking For Group"],
+        (L["Opens the game's group finder, to find a group for %s."]):format(prep.dungeon or "?"))
 end)
 local micro = _G.LFDMicroButton or _G.LFGMicroButton
 local microName = micro and micro.GetName and micro:GetName()

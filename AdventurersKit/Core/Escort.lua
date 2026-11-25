@@ -377,14 +377,16 @@ end
 local function RowTooltip(tt)
     local info = state.escort
     if not info then return end
-    tt:AddLine((L["Escorting: %s"]):format(info.name), 1, 1, 1)
-    if info.text then tt:AddLine(info.text, 0.8, 0.8, 0.8, true) end
-    if info.giver then tt:AddLine((L["Quest giver (restart): %s"]):format(info.giver.name or "?"), 0.7, 0.7, 0.7) end
-    if live.attacker then tt:AddLine((L["Attacked by: %s"]):format(live.attacker), 1, 0.5, 0.3) end
-    tt:AddLine(L["The AKit macro targets whatever the escort is fighting, otherwise the escort itself."], 0.6, 0.8, 1, true)
-    tt:AddLine((L["Health warning below %d%%. Health is read when the escort is your target, mouseover or has a nameplate."]):format(LOW_PCT), 0.6, 0.6, 0.6, true)
+    local Tip = NS.Style.Tip
+    Tip.Line(tt, (L["Escorting: %s"]):format(info.name))
+    Tip.Text(tt, info.text)
+    if info.giver then Tip.Line(tt, (L["Quest giver (restart): %s"]):format(info.giver.name or "?")) end
+    if live.attacker then Tip.Line(tt, (L["Attacked by: %s"]):format(live.attacker), Tip.BAD) end
+    Tip.Gap(tt)
+    Tip.Text(tt, L["The AKit macro targets whatever the escort is fighting, otherwise the escort itself."])
+    Tip.Text(tt, (L["Health warning below %d%%. Health is read when the escort is your target, mouseover or has a nameplate."]):format(LOW_PCT))
     if not (QuestFocusDB and QuestFocusDB.noEscortIcon) then
-        tt:AddLine(L["A star raid icon goes on the escort when you target or mouse over it."], 0.6, 0.6, 0.6, true)
+        Tip.Text(tt, L["A star raid icon goes on the escort when you target or mouse over it."])
     end
 end
 

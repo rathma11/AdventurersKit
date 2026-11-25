@@ -98,9 +98,7 @@ seg.onSelect = function(mode)
 end
 for _, b in ipairs(seg.buttons) do
     b:SetScript("OnEnter", function(self)
-        GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
-        GameTooltip:SetText(DESC[self.value] or "", 1, 1, 1)
-        GameTooltip:Show()
+        NS.Style.Tip.Simple(self, "ANCHOR_BOTTOM", DESC[self.value] or "")
     end)
     b:SetScript("OnLeave", function() GameTooltip:Hide() end)
 end

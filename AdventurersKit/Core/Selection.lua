@@ -199,8 +199,8 @@ local function AddQuestTooltip(tooltip, questId, isComplete)
     local objs = CollectTargets(quest, isComplete)
     if #objs == 0 then return end
     local TT = NS.TT
-    tooltip:AddLine(" ")
-    tooltip:AddDoubleLine("|cff33ff99Adventurer's Kit|r", TT.Progress(objs, isComplete), 1, 1, 1, 0.75, 0.75, 0.75)
+    NS.Style.Tip.Gap(tooltip)
+    NS.Style.Tip.Title(tooltip, "Adventurer's Kit", TT.Progress(objs, isComplete))
     TT.Objectives(tooltip, objs)
     TT.Finish(tooltip, L["Click: marker + AKit macro"])
 end

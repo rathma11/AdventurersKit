@@ -266,15 +266,15 @@ local function CityRow(i)
         local d = self:GetParent().data
         if not d then return end
         local info = QuestExtraInfo(d.qid, d.quest)
-        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        GameTooltip:SetText((L["Quest chain: part %d of %d"]):format(info.chainPos or 0, info.chainLen or 0), 0.7, 0.55, 1)
+        local Tip = NS.Style.Tip
+        local tt = Tip.Begin(self, "ANCHOR_RIGHT", (L["Quest chain: part %d of %d"]):format(info.chainPos or 0, info.chainLen or 0))
         local cur = ChainQuestInLog(info)
         local q = cur and NS.GetQuestieQuest(cur)
         if cur then
-            GameTooltip:AddLine((L["In your log: %s"]):format(q and q.name or ("#" .. cur)), 1, 1, 1)
-            GameTooltip:AddLine(L["Click: open it in the quest log"], 0.5, 0.5, 0.5)
+            Tip.Line(tt, (L["In your log: %s"]):format(q and q.name or ("#" .. cur)))
+            Tip.Hints(tt, L["Click: open it in the quest log"])
         else
-            GameTooltip:AddLine(L["None of this chain's quests is in your quest log yet."], 0.6, 0.6, 0.6, true)
+            Tip.Text(tt, L["None of this chain's quests is in your quest log yet."])
         end
         GameTooltip:Show()
     end)
@@ -427,11 +427,11 @@ local function NeedRow(i)
     r:SetScript("OnEnter", function(self)
         local e = self.data
         if not e then return end
-        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        GameTooltip:SetText(e.text, 1, 1, 1)
-        if e.point then GameTooltip:AddLine((L["Nearest: %s (%d yd)"]):format(e.point.name or "?", e.dist or 0), 0.8, 0.8, 0.8) end
-        GameTooltip:AddLine(L["Click: marker on the nearest one"], 0.5, 0.5, 0.5)
-        GameTooltip:Show()
+        local Tip = NS.Style.Tip
+        local tt = Tip.Begin(self, "ANCHOR_RIGHT", e.text)
+        if e.point then Tip.Line(tt, (L["Nearest: %s (%d yd)"]):format(e.point.name or "?", e.dist or 0)) end
+        Tip.Hints(tt, L["Click: marker on the nearest one"])
+        tt:Show()
     end)
     r:SetScript("OnLeave", function() GameTooltip:Hide() end)
     needRows[i] = r
@@ -541,13 +541,13 @@ local function FillMenu(m, entries, onSub)
         r:SetScript("OnEnter", function(self)
             if e.sub then onSub(self, e) return end
             subMenu:SetShown(subMenu:IsShown() and m == subMenu)
-            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-            GameTooltip:SetText(e.label, 1, 1, 1)
+            local Tip = NS.Style.Tip
+            local tt = Tip.Begin(self, "ANCHOR_RIGHT", e.label)
             if e.point then
-                GameTooltip:AddLine((L["Nearest: %s (%d yd)"]):format(e.point.name or "?", e.dist or 0), 0.8, 0.8, 0.8)
-                GameTooltip:AddLine(L["Click: marker on the nearest one"], 0.5, 0.5, 0.5)
+                Tip.Line(tt, (L["Nearest: %s (%d yd)"]):format(e.point.name or "?", e.dist or 0))
+                Tip.Hints(tt, L["Click: marker on the nearest one"])
             else
-                GameTooltip:AddLine(L["None known on this continent for your faction."], 0.6, 0.6, 0.6, true)
+                Tip.Text(tt, L["None known on this continent for your faction."])
             end
             GameTooltip:Show()
         end)
@@ -641,10 +641,7 @@ city.guideBtn:SetScript("OnClick", function(self)
     if menu:IsShown() then menu:Hide() else ShowGuideMenu(self) end
 end)
 city.guideBtn:SetScript("OnEnter", function(self)
-    GameTooltip:SetOwner(self, "ANCHOR_TOP")
-    GameTooltip:SetText(L["Directions"], 1, 1, 1)
-    GameTooltip:AddLine(L["Like asking a guard: bank, auction house, trainers, inn, flight master... with the distance to the nearest one. Click one for a marker."], 0.8, 0.8, 0.8, true)
-    GameTooltip:Show()
+    NS.Style.Tip.Simple(self, "ANCHOR_TOP", L["Directions"], L["Like asking a guard: bank, auction house, trainers, inn, flight master... with the distance to the nearest one. Click one for a marker."])
 end)
 city.guideBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
@@ -698,10 +695,7 @@ grip:SetScript("OnMouseUp", function()
     NS.RefreshCityList()
 end)
 grip:SetScript("OnEnter", function(self)
-    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-    GameTooltip:SetText(L["Drag to resize"], 1, 1, 1)
-    GameTooltip:AddLine(L["Width, and how many quests are shown without scrolling. Right-click: default size."], 0.8, 0.8, 0.8, true)
-    GameTooltip:Show()
+    NS.Style.Tip.Simple(self, "ANCHOR_RIGHT", L["Drag to resize"], L["Width, and how many quests are shown without scrolling. Right-click: default size."])
 end)
 grip:SetScript("OnLeave", function() GameTooltip:Hide() end)
 grip:RegisterForClicks("RightButtonUp")

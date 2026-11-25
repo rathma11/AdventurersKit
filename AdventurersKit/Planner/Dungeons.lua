@@ -316,10 +316,8 @@ local function Row(i)
         dj:Hide()
     end)
     r.prep:SetScript("OnEnter", function(self)
-        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        GameTooltip:SetText(L["Prep this dungeon"], 0.4, 1, 0.4)
-        GameTooltip:AddLine(L["The quest panel lists this dungeon's quests you can still pick up (nearest first, with the marker on the quest giver), then the entrance. Same as /ak dungeon <name>, or a click on the row."], 0.8, 0.8, 0.8, true)
-        GameTooltip:Show()
+        NS.Style.Tip.Simple(self, "ANCHOR_RIGHT", L["Prep this dungeon"],
+            L["The quest panel lists this dungeon's quests you can still pick up (nearest first, with the marker on the quest giver), then the entrance. Same as /ak dungeon <name>, or a click on the row."])
     end)
     r.prep:SetScript("OnLeave", function() GameTooltip:Hide() end)
     r.prep:Hide()
@@ -343,22 +341,20 @@ local function Row(i)
     r:SetScript("OnEnter", function(self)
         local d = self.data
         if not d then return end
-        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        local Tip = NS.Style.Tip
+        local tt
         if d.qid then
-            GameTooltip:SetText(("[%s] %s"):format(tostring(d.level or "?"), d.name or "?"), 1, 1, 1)
-            GameTooltip:AddLine(("|cffff7040" .. L["Dungeon"] .. ": %s|r"):format(self.dungeon or "?"))
-            if d.requires then GameTooltip:AddLine((L["Requires level %d"]):format(d.requires), 0.8, 0.8, 0.8) end
-            if d.note then GameTooltip:AddLine((L["Quest giver: %s"]):format(d.note), 0.8, 0.8, 0.8, true) end
-            if d.inLog then GameTooltip:AddLine(L["Already in your quest log"], 0.4, 1, 0.4) end
+            tt = Tip.Begin(self, "ANCHOR_RIGHT", ("[%s] %s"):format(tostring(d.level or "?"), d.name or "?"))
+            Tip.Row(tt, L["Dungeon"], self.dungeon or "?")
+            if d.requires then Tip.Text(tt, (L["Requires level %d"]):format(d.requires)) end
+            if d.note then Tip.Line(tt, (L["Quest giver: %s"]):format(d.note)) end
+            if d.inLog then Tip.Text(tt, L["Already in your quest log"], Tip.GOOD) end
         else
-            GameTooltip:SetText(self.dungeon or "?", 1, 0.6, 0.45)
-            GameTooltip:AddLine((L["Level %d-%d"]):format(d.lo, d.hi), 0.8, 0.8, 0.8)
+            tt = Tip.Begin(self, "ANCHOR_RIGHT", self.dungeon or "?")
+            Tip.Text(tt, (L["Level %d-%d"]):format(d.lo, d.hi))
         end
-        GameTooltip:AddLine(L["Click: prep this dungeon (its quests on the panel, then the entrance)"], 0.4, 1, 0.4)
-        if FDJ() or d.qid then
-            GameTooltip:AddLine(FDJ() and L["Shift+click: open in Dungeon Journal"] or L["Shift+click: marker on the quest giver"],
-                0.5, 0.5, 0.5)
-        end
+        Tip.Hints(tt, L["Click: prep this dungeon (its quests on the panel, then the entrance)"],
+            (FDJ() or d.qid) and (FDJ() and L["Shift+click: open in Dungeon Journal"] or L["Shift+click: marker on the quest giver"]) or nil)
         GameTooltip:Show()
     end)
     r:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -487,11 +483,11 @@ NS.MakeDungeonButton = function(parent, size)
     b:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
     b:SetScript("OnClick", function(self) NS.OpenDungeonFor(self.qid, self.dungeon) end)
     b:SetScript("OnEnter", function(self)
-        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        GameTooltip:SetText(L["Start dungeon"], 1, 0.6, 0.45)
-        GameTooltip:AddLine(self.dungeon or "", 1, 1, 1)
-        GameTooltip:AddLine(FDJ() and L["Click: open this quest in Dungeon Journal"]
-            or L["Click: dungeons for your level and their quests"], 0.6, 0.6, 0.6)
+        local Tip = NS.Style.Tip
+        local tt = Tip.Begin(self, "ANCHOR_RIGHT", L["Start dungeon"])
+        Tip.Value(tt, self.dungeon)
+        Tip.Hints(tt, FDJ() and L["Click: open this quest in Dungeon Journal"]
+            or L["Click: dungeons for your level and their quests"])
         GameTooltip:Show()
     end)
     b:SetScript("OnLeave", function() GameTooltip:Hide() end)

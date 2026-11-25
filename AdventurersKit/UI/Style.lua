@@ -244,6 +244,163 @@ function S.ClearButton(parent, size)
     return b
 end
 
+---------------------------------------------------------------------------
+-- Tooltip (DESIGN.md "Tooltips"): feher cim (az elso sor a jatek nagyobb fejlec betujevel),
+-- alatta cimke + ertek sorok: a cimke mindig ugyanaz az arany (NORMAL_FONT_COLOR) balra, az
+-- ertek feher jobbra (AddDoubleLine); a csoportok kozt ures sor. Szin csak arra, ami szamit:
+-- jo / kesz zold, figyelmeztetes narancs, hiba piros. Mindegyik a GameTooltip-et (vagy a
+-- kapott tt-t) irja; a Bags / Buffs addon is ezt hasznalja (_G.QuestFocusNS.Style.Tip).
+--   local Tip = NS.Style.Tip
+--   local tt = Tip.Begin(self, "ANCHOR_RIGHT", L["Title"])
+--   Tip.Row(tt, L["Kills"], 12)               -- arany cimke, feher ertek
+--   Tip.Line(tt, L["Quest giver: %s"]:format(n)) -- "cimke: ertek" -> ket oszlop, kulonben Text
+--   Tip.Text(tt, L["Long description ..."])  -- arany, tordelt
+--   Tip.Gap(tt)
+--   Tip.Hints(tt, L["Click: ..."])           -- ures sor + "Click | ..." sorok; utana Tip.Show(tt)
+---------------------------------------------------------------------------
+local Tip = {}
+S.Tip = Tip
+Tip.TITLE = { 1, 1, 1 }
+Tip.LABEL = { 1, 0.82, 0 }      -- = NORMAL_FONT_COLOR
+Tip.VALUE = { 1, 1, 1 }
+Tip.DIM = { 0.6, 0.6, 0.6 }     -- kesz / mellekes sor
+Tip.GOOD = { 0.2, 1, 0.6 }      -- = HEX.GOOD
+Tip.WARN = { 1, 0.6, 0.2 }      -- = HEX.WARN
+Tip.BAD = { 1, 0.27, 0.27 }     -- = HEX.BAD
+local INDENT = "    "
+local MAX_LABEL, MAX_VALUE = 28, 48 -- ennel hosszabb "cimke: ertek" egy tordelt sor marad
+
+local function rgb(c) c = c or Tip.VALUE return c[1], c[2], c[3] end
+local function plainLen(s) return #(tostring(s):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|T.-|t", "x")) end
+
+-- Kiemelt szoveg: kind = "good" | "warn" | "bad" | "dim" | "label" (szin kod a szoveg korul)
+local HI = { good = Tip.GOOD, warn = Tip.WARN, bad = Tip.BAD, dim = Tip.DIM, label = Tip.LABEL }
+function Tip.Hi(text, kind)
+    local c = HI[kind] or Tip.VALUE
+    return ("|cff%02x%02x%02x%s|r"):format(math.floor(c[1] * 255 + 0.5),
+        math.floor(c[2] * 255 + 0.5), math.floor(c[3] * 255 + 0.5), tostring(text))
+end
+
+-- Cim sor (feher); right: opcionalis jobb oldali ertek (feher). Meglevo tooltip vegere is mehet.
+function Tip.Title(tt, title, right, color)
+    tt = tt or GameTooltip
+    local r, g, b = rgb(color or Tip.TITLE)
+    if right and right ~= "" then
+        tt:AddDoubleLine(title or "?", right, r, g, b, rgb(Tip.VALUE))
+    else
+        tt:AddLine(title or "?", r, g, b)
+    end
+    return tt
+end
+
+-- Uj tooltip: SetOwner + uresre + cim
+function Tip.Begin(owner, anchor, title, right, color)
+    local tt = GameTooltip
+    tt:SetOwner(owner, anchor or "ANCHOR_RIGHT")
+    tt:ClearLines()
+    tt.akHintAt, tt.akGapAt = nil, nil
+    return Tip.Title(tt, title, right, color)
+end
+
+-- Cimke (arany, bal) + ertek (feher vagy color, jobb). Ertek nelkul csak a cimke.
+function Tip.Row(tt, label, value, color, labelColor)
+    tt = tt or GameTooltip
+    local lr, lg, lb = rgb(labelColor or Tip.LABEL)
+    if value == nil or value == "" then
+        tt:AddLine(tostring(label), lr, lg, lb)
+    else
+        local vr, vg, vb = rgb(color)
+        tt:AddDoubleLine(tostring(label), tostring(value), lr, lg, lb, vr, vg, vb)
+    end
+end
+
+-- Tordelt szoveg sor (alap: arany, mint a cimkek). color: Tip.GOOD / WARN / BAD / VALUE / DIM
+function Tip.Text(tt, text, color)
+    if not text or text == "" then return end
+    tt = tt or GameTooltip
+    local r, g, b = rgb(color or Tip.LABEL)
+    tt:AddLine(text, r, g, b, true)
+end
+
+-- Ertek sor egymagaban (feher): lista elem, koordinata. indent: behuzva
+function Tip.Value(tt, text, color, indent)
+    if not text or text == "" then return end
+    tt = tt or GameTooltip
+    local r, g, b = rgb(color)
+    tt:AddLine((indent and INDENT or "") .. text, r, g, b, true)
+end
+
+-- "Cimke: ertek" szoveg: ha rovid, ket oszlop (Row); kulonben tordelt Text. color: az erteke
+function Tip.Line(tt, text, color)
+    if not text or text == "" then return end
+    local p = text:find(": ", 1, true)
+    if p and p > 1 then
+        local label, value = text:sub(1, p - 1), text:sub(p + 2)
+        if value ~= "" and plainLen(label) <= MAX_LABEL and plainLen(value) <= MAX_VALUE
+            and not label:find("[%.!?]") then
+            Tip.Row(tt, label, value, color)
+            return
+        end
+    end
+    Tip.Text(tt, text, color)
+end
+
+-- Ures sor a csoportok kozt (a tooltip elejen es egy masik ures sor utan nem)
+function Tip.Gap(tt)
+    tt = tt or GameTooltip
+    local n = tt.NumLines and tt:NumLines() or 1
+    if n == 0 then return end
+    local name = tt.GetName and tt:GetName()
+    local fs = name and _G[name .. "TextLeft" .. n]
+    if fs and fs.GetText and fs:GetText() == " " then return end
+    local owner = tt.GetOwner and tt:GetOwner()
+    if tt.akGapAt == n and tt.akGapOwner == owner then return end
+    tt:AddLine(" ")
+    tt.akGapAt, tt.akGapOwner = n + 1, owner
+end
+
+-- Szekcio cim egy csoport elejen (feher, elotte ures sor; first: az elso csoport, nincs ures sor)
+function Tip.Section(tt, text, first)
+    tt = tt or GameTooltip
+    if not first then Tip.Gap(tt) end
+    tt:AddLine(text, rgb(Tip.TITLE))
+end
+
+-- Kattintas tippek a vegen: ures sor, aztan "Click | marker ..." sorok. Egy szovegben tobb tipp
+-- is lehet " - " (kozepso pont) vagy ". " koze irva; mindegyik kulon sor lesz. Ha kozvetlenul az
+-- elozo tipp utan jon (ugyanaz a tooltip), nincs uj ures sor.
+function Tip.Hints(tt, ...)
+    tt = tt or GameTooltip
+    local n, gap = select("#", ...), false
+    for i = 1, n do
+        local h = select(i, ...)
+        if h and h ~= "" then
+            if not gap then
+                local n0 = tt.NumLines and tt:NumLines()
+                if not (n0 and tt.akHintAt == n0 and tt.akHintOwner == (tt.GetOwner and tt:GetOwner())) then Tip.Gap(tt) end
+                gap = true
+            end
+            local parts = {}
+            for part in (h:gsub("%.%s+", "\1"):gsub("%s+\194\183%s+", "\1") .. "\1"):gmatch("(.-)\1") do
+                if part ~= "" then parts[#parts + 1] = part end
+            end
+            for _, part in ipairs(parts) do Tip.Line(tt, part) end
+        end
+    end
+    if gap and tt.NumLines then tt.akHintAt, tt.akHintOwner = tt:NumLines(), tt.GetOwner and tt:GetOwner() end
+end
+
+function Tip.Show(tt) (tt or GameTooltip):Show() end
+
+-- Egyszeru gomb tooltip: cim + leiras (+ tippek), Show
+function Tip.Simple(owner, anchor, title, desc, ...)
+    local tt = Tip.Begin(owner, anchor, title)
+    Tip.Text(tt, desc)
+    Tip.Hints(tt, ...)
+    tt:Show()
+    return tt
+end
+
 -- Ikon gomb (a panel jobb felso ikonsora): 16px, levagott ikon, negyzet hover, tooltip
 function S.IconButton(parent, icon, title, desc, onClick, size)
     local b = CreateFrame("Button", nil, parent)
@@ -255,11 +412,8 @@ function S.IconButton(parent, icon, title, desc, onClick, size)
     b:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
     if onClick then b:SetScript("OnClick", onClick) end
     b:SetScript("OnEnter", function(self)
-        GameTooltip:SetOwner(self, "ANCHOR_BOTTOMLEFT")
-        GameTooltip:SetText(type(title) == "function" and title() or title or "", 1, 1, 1)
-        local d = type(desc) == "function" and desc() or desc
-        if d then GameTooltip:AddLine(d, 0.8, 0.8, 0.8, true) end
-        GameTooltip:Show()
+        Tip.Simple(self, "ANCHOR_BOTTOMLEFT", type(title) == "function" and title() or title or "",
+            type(desc) == "function" and desc() or desc)
     end)
     b:SetScript("OnLeave", function() GameTooltip:Hide() end)
     return b

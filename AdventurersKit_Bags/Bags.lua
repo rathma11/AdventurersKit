@@ -471,9 +471,7 @@ collapseBtn:SetScript("OnClick", function()
     RefreshBagList()
 end)
 collapseBtn:SetScript("OnEnter", function(self)
-    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-    GameTooltip:SetText(QuestFocusDB.bagListCollapsed and L["Expand list"] or L["Collapse list"], 1, 1, 1)
-    GameTooltip:Show()
+    NS.Style.Tip.Simple(self, "ANCHOR_RIGHT", QuestFocusDB.bagListCollapsed and L["Expand list"] or L["Collapse list"])
 end)
 collapseBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
@@ -518,14 +516,16 @@ local function GetRow(i)
         if not e then return end
         GameTooltip:SetOwner(self, "ANCHOR_LEFT")
         if e.bag then GameTooltip:SetBagItem(e.bag, e.slot) else GameTooltip:SetItemByID(e.id) end
+        local Tip = NS.Style.Tip
+        Tip.Gap(GameTooltip)
         for _, n in ipairs(e.needs or {}) do
-            local prog = n.needed and (" %d/%d"):format(n.collected or 0, n.needed) or ""
-            GameTooltip:AddLine(("%s%s%s"):format(n.title or "?", prog, n.done and L[" (complete)"] or ""), 1, 0.82, 0, true)
+            local prog = n.needed and ("%d/%d"):format(n.collected or 0, n.needed) or ""
+            Tip.Row(GameTooltip, n.title or "?", prog .. (n.done and L[" (complete)"] or ""), n.done and Tip.GOOD or nil)
         end
-        if e.surplus then GameTooltip:AddLine((L["%d surplus (you carry more than needed)"]):format(e.surplus), 0.6, 0.6, 0.6) end
-        if e.bank then GameTooltip:AddLine((L["Also in the bank: %d"]):format(e.bank), 0.6, 0.8, 1) end
+        if e.surplus then Tip.Text(GameTooltip, (L["%d surplus (you carry more than needed)"]):format(e.surplus)) end
+        if e.bank then Tip.Line(GameTooltip, (L["Also in the bank: %d"]):format(e.bank)) end
         if e.kind == "leftover" then
-            GameTooltip:AddLine(e.noValue and L["Unsellable: /ak junk can destroy it"] or L["Can be sold to a vendor"], 0.6, 0.6, 0.6)
+            Tip.Line(GameTooltip, e.noValue and L["Unsellable: /ak junk can destroy it"] or L["Can be sold to a vendor"])
             -- ertek: vendor es AH ar (Auctionator scan / TSM / sajat AH lekerdezes; Core\Prices.lua)
             local vendor, ah, best, src, age
             if NS.ItemPrice then vendor, ah, best, src, age = NS.ItemPrice(e.link or e.id) end
@@ -534,11 +534,11 @@ local function GetRow(i)
                 local parts = {}
                 if (vendor or 0) > 0 then parts[#parts + 1] = money(vendor) .. " " .. NS.PriceSourceText("vendor") end
                 if ah then parts[#parts + 1] = money(ah) .. " " .. NS.PriceSourceText(src, age) end
-                GameTooltip:AddLine((L["Value each: %s"]):format(table.concat(parts, ", ")), 0.6, 0.6, 0.6)
+                Tip.Line(GameTooltip, (L["Value each: %s"]):format(table.concat(parts, ", ")))
             end
         end
-        GameTooltip:AddLine(L["Click: highlight it in the bag; click again: clear"], 0.5, 0.5, 0.5)
-        if e.needs then GameTooltip:AddLine(L["...and select the quest (AKit marker + macro)"], 0.5, 0.5, 0.5) end
+        Tip.Hints(GameTooltip, L["Click: highlight it in the bag; click again: clear"],
+            e.needs and L["...and select the quest (AKit marker + macro)"] or nil)
         GameTooltip:Show()
     end)
     r:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -799,13 +799,9 @@ local function MakeUseButton(i)
         if not self.itemId then return end
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         GameTooltip:SetItemByID(self.itemId)
-        GameTooltip:AddLine(" ")
-        GameTooltip:AddLine(L["Click: use it"], 0.5, 0.5, 0.5)
-        if i == 1 then
-            local key = GetBindingKey("CLICK QuestFocusUseItem:LeftButton")
-            GameTooltip:AddLine(key and ((L["Key: %s"]):format(GetBindingText and GetBindingText(key) or key))
-                or L["Key: Options > Keybindings > AddOns > Adventurer's Kit"], 0.5, 0.5, 0.5)
-        end
+        local key = i == 1 and GetBindingKey("CLICK QuestFocusUseItem:LeftButton")
+        NS.Style.Tip.Hints(GameTooltip, L["Click: use it"], i == 1 and (key and ((L["Key: %s"]):format(GetBindingText and GetBindingText(key) or key))
+            or L["Key: Options > Keybindings > AddOns > Adventurer's Kit"]) or nil)
         GameTooltip:Show()
     end)
     b:SetScript("OnLeave", function() GameTooltip:Hide() end)

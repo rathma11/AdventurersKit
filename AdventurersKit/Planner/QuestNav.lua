@@ -237,58 +237,58 @@ _G.BINDING_HEADER_QUESTFOCUS = "Adventurer's Kit"
 _G.BINDING_NAME_ADVENTURERSKIT_NEXTQUEST = L["Next quest"]
 _G.BINDING_NAME_ADVENTURERSKIT_PREVQUEST = L["Previous quest"]
 
-local function YdText(d)
-    return d and ("  |cff99ccff%d yd|r"):format(math.floor(d + 0.5)) or ""
-end
-local function QuestLine(title, done, dist)
-    return (done and ("|cffffff00" .. L["Turn in: "] .. "|r") or "") .. "|cffffffff" .. (title or "?") .. "|r" .. YdText(dist)
+local Tip = NS.Style.Tip
+-- quest sor: cim (arany, leadhato: "Turn in: " elotte) + tavolsag (feher, jobbra)
+local function QuestRow(title, done, dist)
+    Tip.Row(GameTooltip, (done and L["Turn in: "] or "") .. (title or "?"),
+        dist and ("%d yd"):format(math.floor(dist + 0.5)) or nil, nil, done and Tip.GOOD or nil)
 end
 local function KeyLine(binding)
     local key = GetBindingKey and GetBindingKey(binding)
     if key then
-        GameTooltip:AddLine((L["Key: %s"]):format(GetBindingText and GetBindingText(key, "KEY_") or key), 0.5, 0.5, 0.5)
+        Tip.Hints(GameTooltip, (L["Key: %s"]):format(GetBindingText and GetBindingText(key, "KEY_") or key))
     else
-        GameTooltip:AddLine(L["You can set a key for it in Key Bindings (Adventurer's Kit)."], 0.5, 0.5, 0.5, true)
+        Tip.Gap(GameTooltip)
+        Tip.Text(GameTooltip, L["You can set a key for it in Key Bindings (Adventurer's Kit)."], Tip.DIM)
     end
 end
 
 -- Tooltip a panel nyilainak: dir = "next" / "prev"
 NS.QuestNavTooltip = function(owner, dir)
     GameTooltip:SetOwner(owner, "ANCHOR_BOTTOMLEFT")
+    GameTooltip:ClearLines()
     local route = Route()
     if dir == "next" then
-        GameTooltip:SetText(L["Next quest"], 1, 1, 1)
+        Tip.Title(GameTooltip, L["Next quest"])
         local s = NextStop(route)
         if NS.FarmViewing and NS.FarmViewing() then
             -- farm nezet: a fokuszalt quest (vagy az utvonal eleje); a session fut tovabb
             if state.questId then s = { title = state.title, done = state.isComplete } end
-            if s then GameTooltip:AddLine(QuestLine(s.title, s.done, s.dist), 1, 1, 1) end
-            GameTooltip:AddLine(L["Back to your quests. The farm session keeps running; the back arrow (or its route row) brings it back."],
-                0.8, 0.8, 0.8, true)
+            if s then QuestRow(s.title, s.done, s.dist) end
+            Tip.Text(GameTooltip, L["Back to your quests. The farm session keeps running; the back arrow (or its route row) brings it back."])
         elseif s then
-            GameTooltip:AddLine(QuestLine(s.title, s.done, s.dist), 1, 1, 1)
+            QuestRow(s.title, s.done, s.dist)
             if s.deferred then
-                GameTooltip:AddLine(L["(skipped earlier: every other quest is skipped too)"], 0.6, 0.6, 0.6, true)
+                Tip.Text(GameTooltip, L["(skipped earlier: every other quest is skipped too)"])
             end
-            GameTooltip:AddLine(L["Goes to the next stop of the route. This quest moves to the end of the route until the next one is ready to turn in, you turn in a quest, it makes progress, you pick it yourself, or you get near it."],
-                0.8, 0.8, 0.8, true)
+            Tip.Text(GameTooltip, L["Goes to the next stop of the route. This quest moves to the end of the route until the next one is ready to turn in, you turn in a quest, it makes progress, you pick it yourself, or you get near it."])
         else
-            GameTooltip:AddLine(L["No other quest on the route."], 0.8, 0.8, 0.8)
+            Tip.Text(GameTooltip, L["No other quest on the route."])
         end
         KeyLine("ADVENTURERSKIT_NEXTQUEST")
     else
-        GameTooltip:SetText(L["Previous quest"], 1, 1, 1)
+        Tip.Title(GameTooltip, L["Previous quest"])
         local qid, title, done = PeekBack()
         if qid then
             local dist
             for _, s in ipairs(route) do
                 if s.qid == qid then dist = s.dist break end
             end
-            GameTooltip:AddLine(QuestLine(title, done, dist), 1, 1, 1)
-            GameTooltip:AddLine(qid == "farm" and L["Back to the farm session."]
-                or L["Back to the quest you focused before (like a browser's back button)."], 0.8, 0.8, 0.8, true)
+            QuestRow(title, done, dist)
+            Tip.Text(GameTooltip, qid == "farm" and L["Back to the farm session."]
+                or L["Back to the quest you focused before (like a browser's back button)."])
         else
-            GameTooltip:AddLine(L["No earlier quest to go back to."], 0.8, 0.8, 0.8)
+            Tip.Text(GameTooltip, L["No earlier quest to go back to."])
         end
         KeyLine("ADVENTURERSKIT_PREVQUEST")
     end
