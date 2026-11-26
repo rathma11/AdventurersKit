@@ -2611,6 +2611,56 @@ test("bags: equipment sets to bank / from bank", function()
     _G.MerchantFrame.__shown = merchantShown
 end)
 
+-- Clicking a quest item highlights it in the bank too (Blizzard BankFrame slots, Bagnon bank window),
+-- and with the bank open the list shows the bank's quest items (also finished ones)
+test("bags: highlight quest items in the bank; bank items in the list", function()
+    local savedLog, savedQL = W.log, _G.QuestiePlayer.currentQuestlog
+    Q.Quest({ id = 150, name = "Bank Test Quest", finisher = 900, starter = 900,
+        objectives = { { Type = "item", Id = 9101, Description = "Test Relic", Needed = 2, Collected = 2, Completed = true } } })
+    Q.SetLog({ { qid = 150 } })
+    W.contents = { [0] = { size = 1 }, [1] = { size = 0 }, [2] = { size = 0 }, [3] = { size = 0 }, [4] = { size = 0 },
+        [-1] = { size = 2, { id = 9101, count = 2 }, { id = 9102, count = 1 } } }
+    for b = 5, 10 do W.contents[b] = { size = 0 } end
+    -- Blizzard bank: BankFrame with its BankFrameItemN slot buttons
+    local bank = CreateFrame("Frame", "BankFrame", UIParent)
+    local b1 = CreateFrame("Button", "BankFrameItem1", bank); b1:SetID(1)
+    local b2 = CreateFrame("Button", "BankFrameItem2", bank); b2:SetID(2)
+    b1.IconBorder, b2.IconBorder = b1:CreateTexture(), b2:CreateTexture() -- item buttons have one
+    bank.GetChildren = function() return b1, b2 end
+    -- Bagnon bank window: item buttons carry info.itemID
+    local bagnonBank = CreateFrame("Frame", nil, UIParent)
+    local nb = CreateFrame("Button", nil, bagnonBank)
+    nb.info, nb.IconBorder = { itemID = 9101 }, nb:CreateTexture()
+    bagnonBank.GetChildren = function() return nb end
+    rawset(_G, "Bagnon", { Frames = { Get = function(_, id) if id == "bank" then return bagnonBank end end } })
+
+    local function bankLine()
+        for _, l in ipairs(NS.BagDebugLines()) do if contains(l, "bank 9101") then return l end end
+    end
+    check(bankLine() == nil, "bank closed: the finished quest's bank item is not listed")
+    W.bankOpen = true
+    W.Fire("BANKFRAME_OPENED")
+    check(bankLine() ~= nil, "bank open: the bank item is listed (count from the live bank)")
+    check(contains(bankLine() or "", "x2"), "...with its count: " .. tostring(bankLine()))
+
+    NS.BagFocus(9101)
+    check(contains(NS.bagFocusDebug or "", "2 button(s) found"), "found in Blizzard bank + Bagnon bank: " .. tostring(NS.bagFocusDebug))
+    check(b1.qfFocus and b1.qfFocus:IsShown(), "Blizzard bank slot 1 highlighted")
+    eq(b2.qfDimmed, true, "the other bank slot is dimmed")
+    check(nb.qfFocus and nb.qfFocus:IsShown(), "Bagnon bank button highlighted")
+    NS.BagFocus(nil)
+    eq(b1.qfDimmed, nil, "clearing restores the bank slots")
+
+    W.bankOpen = nil
+    W.Fire("BANKFRAME_CLOSED")
+    bank:Hide()
+    rawset(_G, "BankFrame", nil); rawset(_G, "BankFrameItem1", nil); rawset(_G, "BankFrameItem2", nil)
+    rawset(_G, "Bagnon", nil)
+    W.contents = {}
+    W.log, _G.QuestiePlayer.currentQuestlog = savedLog, savedQL
+    Q.quests[150] = nil
+end)
+
 ---------------------------------------------------------------------------
 -- Report
 ---------------------------------------------------------------------------

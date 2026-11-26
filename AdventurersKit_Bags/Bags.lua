@@ -242,7 +242,8 @@ local function Scan()
     for id, list in pairs(needs) do
         if not seen[id] and bank[id] then
             local n = list[1]
-            if not n.done then
+            -- nyitott banknal minden quest item latszik, ami a bankban van (kattintva kiemeli ott)
+            if not n.done or bankOpen then
                 bankOnly[#bankOnly + 1] = { id = id, count = bank[id], needs = list, kind = "bank",
                     icon = select(5, GetItemInfoInstant(id)) }
             end
@@ -356,7 +357,7 @@ local function HookBagnonItems()
 end
 
 local function UpdateAllBagFrames()
-    for _, B in ipairs({ _G.BagBrother, _G.Bagnon }) do
+    for _, B in pairs({ _G.BagBrother or false, _G.Bagnon or false }) do -- pairs: az egyik hianyozhat
         if type(B) == "table" then
             if B.Frames and B.Frames.Update then pcall(B.Frames.Update, B.Frames) end
             -- A Bagnon a slotokat a keresesi jelzesre rajzolja ujra (UpdateSearch): ugyanazzal
@@ -382,10 +383,20 @@ end
 local function ButtonItemID(b)
     local info = b.info
     if type(info) == "table" and (info.itemID or info.id) then return info.itemID or info.id end
+    -- modern bank panel gomb: fül (container) + slot
+    if b.GetBankTabID and b.GetContainerSlotID then
+        local okT, tab, s = pcall(function() return b:GetBankTabID(), b:GetContainerSlotID() end)
+        if okT and type(tab) == "number" and type(s) == "number" then
+            local ok, id = pcall(GetBagItemID, tab, s)
+            return ok and id or nil
+        end
+    end
     local slot = b.GetID and b:GetID()
     if not slot or slot <= 0 then return end
     local okB, bag = pcall(function() return (b.GetBag and b:GetBag()) or b.bag end)
     if not okB then bag = nil end
+    -- Blizzard fo bank slotok (BankFrameItemN): a bank container (-1)
+    if not bag and b.GetName and (b:GetName() or ""):find("^BankFrameItem%d+$") then bag = BANK_CONTAINER or -1 end
     if not bag then
         local p = b:GetParent()
         bag = p and p.GetID and p:GetID()
@@ -415,10 +426,24 @@ local function BagRoots()
         local f = _G[name]
         if f and f:IsShown() and f ~= anchorFrame then roots[#roots + 1] = f end
     end
-    for i = 1, 13 do
+    for i = 1, 13 do -- a Blizzard bank taskak is ContainerFrame-ek
         local f = _G["ContainerFrame" .. i]
         if f and f:IsShown() and f ~= anchorFrame then roots[#roots + 1] = f end
     end
+    -- bank: Bagnon / BagBrother bank ablak, Blizzard BankFrame (fo slotok) / modern BankPanel
+    local seen = {}
+    for _, r in ipairs(roots) do seen[r] = true end
+    local function add(f)
+        if f and not seen[f] and f.IsShown and f:IsShown() then seen[f] = true; roots[#roots + 1] = f end
+    end
+    for _, B in pairs({ _G.BagBrother or false, _G.Bagnon or false }) do -- pairs: az egyik hianyozhat
+        if type(B) == "table" and B.Frames and type(B.Frames.Get) == "function" then
+            local ok, f = pcall(B.Frames.Get, B.Frames, "bank")
+            if ok then add(f) end
+        end
+    end
+    add(_G.BankFrame)
+    add(_G.BankPanel)
     return roots
 end
 
@@ -593,7 +618,8 @@ local function GetRow(i)
                 Tip.Line(GameTooltip, (L["Value each: %s"]):format(table.concat(parts, ", ")))
             end
         end
-        Tip.Hints(GameTooltip, L["Click: highlight it in the bag; click again: clear"],
+        Tip.Hints(GameTooltip, bankOpen and L["Click: highlight it in the bags and the bank; click again: clear"]
+            or L["Click: highlight it in the bag; click again: clear"],
             e.needs and L["...and select the quest (AKit marker + macro)"] or nil)
         GameTooltip:Show()
     end)
