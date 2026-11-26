@@ -755,15 +755,21 @@ RefreshBagList = function()
     else
         junkBtn:Hide()
     end
-    -- bank gombok a junk gomb folott (mindig latszanak; zart banknal halvanyak, a tooltip megmondja, miert)
-    toBankBtn:ClearAllPoints()
-    toBankBtn:SetPoint("BOTTOMLEFT", list, "BOTTOMLEFT", 10, 8 + junkH)
-    fromBankBtn:ClearAllPoints()
-    fromBankBtn:SetPoint("LEFT", toBankBtn, "RIGHT", 6, 0)
-    toBankBtn:Show()
-    fromBankBtn:Show()
-    if NS.UpdateBankButtons then NS.UpdateBankButtons() end
-    junkH = junkH + 26
+    -- bank gombok a junk gomb folott: csak nyitott banknal (zarva nem foglalnak helyet;
+    -- a BANKFRAME_OPENED / CLOSED ujrarajzolja a listat)
+    if bankOpen then
+        toBankBtn:ClearAllPoints()
+        toBankBtn:SetPoint("BOTTOMLEFT", list, "BOTTOMLEFT", 10, 8 + junkH)
+        fromBankBtn:ClearAllPoints()
+        fromBankBtn:SetPoint("LEFT", toBankBtn, "RIGHT", 6, 0)
+        toBankBtn:Show()
+        fromBankBtn:Show()
+        if NS.UpdateBankButtons then NS.UpdateBankButtons() end
+        junkH = junkH + 26
+    else
+        toBankBtn:Hide()
+        fromBankBtn:Hide()
+    end
 
     -- A lista nem lehet magasabb a taskanal; ha tobb a sor, gorgetheto
     local maxH = math.max(120, anchorFrame:GetHeight() or 400)
@@ -1511,6 +1517,7 @@ NS.BagDebugLines = function()
         tostring(anchorFrame ~= nil and anchorFrame:IsShown()), tostring(list:IsShown()), tostring(Bags() ~= nil))
     out[#out + 1] = ("Bagnon colors: %s | use buttons on the panel: %s"):format(QuestFocusDB.noBagGlow and "off" or "on",
         QuestFocusDB.noUseButton and "off" or "on")
+    out[#out + 1] = ("Bank open: %s | bank buttons shown: %s"):format(tostring(bankOpen), tostring(toBankBtn:IsShown() == true))
     local ok, s = pcall(Scan)
     if not ok then out[#out + 1] = "Scan error: " .. tostring(s) return out end
     local function line(e)

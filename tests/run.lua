@@ -2616,6 +2616,39 @@ test("bags: equipment sets to bank / from bank", function()
     _G.MerchantFrame.__shown = merchantShown
 end)
 
+-- The bottom To bank / From bank buttons exist only while the bank is open; closed, they leave no gap
+test("bags: bank buttons only at the bank", function()
+    local list = _G.QuestFocusBagList
+    QuestFocusDB.bagListCollapsed, QuestFocusDB.noBagList = nil, nil
+    W.itemClass = { [9001] = 12 }
+    W.contents = { [0] = { size = 2, { id = 9001, count = 1 } }, [1] = { size = 0 }, [2] = { size = 0 }, [3] = { size = 0 },
+        [4] = { size = 0 }, [-1] = { size = 2 } }
+    for b = 5, 10 do W.contents[b] = { size = 0 } end
+    local function shown()
+        for _, l in ipairs(NS.BagDebugLines()) do
+            local v = l:match("bank buttons shown: (%a+)")
+            if v then return v == "true" end
+        end
+    end
+    _G.ContainerFrame1:Hide(); _G.ContainerFrame1:Show() -- open the bags: the list attaches and lays out
+    W.Fire("BAG_UPDATE_DELAYED")
+    W.Advance(1)
+    eq(list:IsShown(), true, "list shown next to the bags")
+    eq(shown(), false, "bank closed: buttons hidden")
+    local h0 = list:GetHeight()
+    W.bankOpen = true
+    W.Fire("BANKFRAME_OPENED")
+    eq(shown(), true, "bank open: buttons shown")
+    eq(list:GetHeight(), h0 + 26, "bank open: the list grows by the button row")
+    W.bankOpen = nil
+    W.Fire("BANKFRAME_CLOSED")
+    eq(shown(), false, "bank closed again: buttons hidden")
+    eq(list:GetHeight(), h0, "bank closed: no empty gap left")
+    W.contents, W.itemClass = {}, nil
+    W.Fire("BAG_UPDATE_DELAYED")
+    W.Advance(1)
+end)
+
 -- Clicking a quest item highlights it in the bank too (Blizzard BankFrame slots, Bagnon bank window),
 -- and with the bank open the list shows the bank's quest items (also finished ones)
 test("bags: highlight quest items in the bank; bank items in the list", function()
