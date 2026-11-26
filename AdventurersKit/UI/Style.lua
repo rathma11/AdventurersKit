@@ -578,6 +578,48 @@ function S.ScrollBar(scrollFrame, onScroll)
     return NS.AttachScrollBar and NS.AttachScrollBar(scrollFrame, onScroll)
 end
 
+-- Minimalizalas / visszaallitas gomb egy ablak fejleceben (a quest log ki / be csukas
+-- ikonja: "-" = minimalizal, "+" = visszaallit), 16px. Az allapot karakterenkent
+-- (NS.CharDB()[key]). onToggle(min): az ablak ujrarendezese. desc: { min = ..., restore = ... }
+-- a tooltip leirasa. Visszaadja a gombot; b.Refresh() az ikont allitja az allapothoz.
+S.MIN_PLUS = "Interface\\Buttons\\UI-PlusButton-"
+S.MIN_MINUS = "Interface\\Buttons\\UI-MinusButton-"
+function S.IsMinimized(key)
+    local c = NS.CharDB and NS.CharDB()
+    return (c and c[key]) and true or false
+end
+function S.SetMinimized(key, v)
+    local c = NS.CharDB and NS.CharDB()
+    if c then c[key] = v and true or nil end
+end
+function S.MinimizeButton(parent, key, onToggle, desc)
+    local b = CreateFrame("Button", nil, parent)
+    b:SetSize(16, 16)
+    b:SetHighlightTexture(S.MIN_PLUS .. "Hilight", "ADD")
+    b.Refresh = function()
+        local base = S.IsMinimized(key) and S.MIN_PLUS or S.MIN_MINUS
+        b:SetNormalTexture(base .. "Up")
+        b:SetPushedTexture(base .. "Down")
+    end
+    local L = NS.L
+    local function ShowTip(self)
+        local m = S.IsMinimized(key)
+        Tip.Simple(self, "ANCHOR_BOTTOMLEFT", m and L["Restore"] or L["Minimize"],
+            desc and (m and desc.restore or desc.min) or nil)
+    end
+    b:SetScript("OnClick", function(self)
+        local m = not S.IsMinimized(key)
+        S.SetMinimized(key, m)
+        self.Refresh()
+        if onToggle then onToggle(m) end
+        if GameTooltip:IsOwned(self) then ShowTip(self) end
+    end)
+    b:SetScript("OnEnter", ShowTip)
+    b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    b.Refresh()
+    return b
+end
+
 -- Kis "box" ablak egy lepesben: hatter + narancs csik + fejlec + X. Visszaadja: frame
 function S.Box(name, w, h, headerText, strata)
     local f = CreateFrame("Frame", name, UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)

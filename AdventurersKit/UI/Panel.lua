@@ -241,10 +241,19 @@ cityIconEv:SetScript("OnEvent", function()
     local f = UnitFactionGroup and UnitFactionGroup("player")
     cityBtn.tex:SetTexture(CITY_ICON[f] or CITY_ICON.Alliance)
 end)
-panel.dungeonBtn, panel.optBtn, panel.farmBtn, panel.cityBtn = dungeonBtn, optBtn, farmBtn, cityBtn
--- sorrend balrol: [farm] [city] [dungeon] [options] [X]
+-- Minimalizalas (quest modban): csak a cimsor + az objective sorok maradnak, a panel a
+-- tartalomhoz zsugorodik. Karakterenkent mentve (NS.CharDB().panelMin).
+local minBtn = NS.Style.MinimizeButton(panel, "panelMin", function()
+    if NS.C.Panel_Update then NS.C.Panel_Update() end
+end, {
+    min = L["Shrinks the panel to the quest name and its objectives. Stat boxes, nearby quests, the route and the status line are hidden."],
+    restore = L["Shows the whole panel again: stat boxes, nearby quests, the route and the status line."],
+})
+panel.dungeonBtn, panel.optBtn, panel.farmBtn, panel.cityBtn, panel.minBtn = dungeonBtn, optBtn, farmBtn, cityBtn, minBtn
+-- sorrend balrol: [farm] [city] [dungeon] [options] [minimalizalas] [X]
 -- az X gomb kepe kitolt a keretebol: tobb hely kell, kulonben osszeernek
-optBtn:SetPoint("RIGHT", close, "LEFT", -6, 0)
+minBtn:SetPoint("RIGHT", close, "LEFT", -6, 0)
+optBtn:SetPoint("RIGHT", minBtn, "LEFT", -7, 0)
 dungeonBtn:SetPoint("RIGHT", optBtn, "LEFT", -7, 0)
 cityBtn:SetPoint("RIGHT", dungeonBtn, "LEFT", -7, 0)
 farmBtn:SetPoint("RIGHT", cityBtn, "LEFT", -7, 0)
@@ -438,16 +447,25 @@ local function QuestH()
     local rh = RowH()
     return 112 + HEAD + 15 + 11 * (rh + 1) + 2 * 19 + 4 + (8 + rh + 12)
 end
+-- minimalizalt panel: legfeljebb ennyi objective sor latszik (a tobbi gorgetheto)
+local MINI_OBJ = 8
 
 -- Tartalom utan: elvalaszto + lablec, panel magassag
 -- isList: javaslat mod, ott a felhasznalo altal huzott magassag is szamit (tobb sor fer ki);
 -- quest modban a magassag fix (QuestH), a fogantyu nem latszik.
-local function PanelFinish(y, isList, fixed)
+-- mini: minimalizalt quest mod (lablec nelkul, a magassag a tartalomhoz igazodik)
+local function PanelFinish(y, isList, fixed, mini)
     -- A panel teteje maradjon a helyen (ne a kozepe korul nojon/zsugorodjon)
     AnchorTopLeft()
     -- a meretezo fogantyu mindig a tartalom (sorok, gorgetheto lista) folott legyen
     grip:SetFrameLevel(panel:GetFrameLevel() + 20)
     grip:SetShown(isList and true or false)
+    panel.footer:SetShown(not mini)
+    panel.footDivider:SetShown(not mini)
+    if mini then
+        panel:SetHeight(-y + 10)
+        return
+    end
     local fh = RowH()
     local h = -y + 8 + fh + 12
     if isList and tonumber(QuestFocusDB.panelH) then h = math.max(h, QuestFocusDB.panelH) end
@@ -916,6 +934,10 @@ local function Panel_Update()
         return
     end
     local F = NS.Farm
+    -- a minimalizalas csak quest modban hat: maskor a gomb halvany es nem kattinthato
+    local questView = state.questId ~= nil and not (F and F.Viewing())
+    minBtn:SetEnabled(questView)
+    minBtn:SetAlpha(questView and 1 or 0.35)
     if F and F.Viewing() then
         -- Farm session (Planner\Farm.lua): ugy latszik, mint egy quest. Cim ora ikonnal, a stat
         -- dobozok ido / XP per ora / arany per ora, a sorok objective stilusban, alatta az utvonal.
@@ -1015,28 +1037,31 @@ local function Panel_Update()
     if prevBtn.SetEnabled and NS.HasQuestHistory then prevBtn:SetEnabled(NS.HasQuestHistory()) end
     panel.icon:SetTexture("Interface\\Icons\\" .. NS.MacroIconName(state.isComplete and "turnin" or "hunt"))
     local objs = state.objectives or {}
-    local y = PanelChrome("quest", L["OBJECTIVES"])
+    -- Minimalizalva (fejlec gomb, NS.CharDB().panelMin): csak a cimsor es az objective sorok;
+    -- nincs statisztika, kozeli quest, utvonal, HS / escort / bank sor es lablec.
+    local mini = NS.Style.IsMinimized("panelMin")
+    local y = PanelChrome(mini and "min" or "quest", not mini and L["OBJECTIVES"] or nil)
     local rh = RowH()
     local step = rh + 1 -- objective / kozeli quest sor
     -- Escort quest: kit kisersz, hova, eletero (Core\Escort.lua)
-    local escTxt = state.escort and not state.isComplete and NS.Escort and NS.Escort.RowText()
+    local escTxt = not mini and state.escort and not state.isComplete and NS.Escort and NS.Escort.RowText()
     -- Kello item a bankban (Planner\Route.lua): egy sor az objective-ek alatt
-    local bankItems = NS.QuestBankItems and NS.QuestBankItems(state.questId) or {}
+    local bankItems = not mini and NS.QuestBankItems and NS.QuestBankItems(state.questId) or {}
     local bankTxt = #bankItems > 0 and (NS.BANK_ICON .. " |cffff9933" .. (L["Item in the bank: %s"]):format(NS.BankItemsText(bankItems)) .. "|r") or nil
     -- Hearthstone tipp: hany kesz quest adhato le ott, ahova a HS visz
     -- (leadas modban mar 1-tol, kulonben 2-tol mutatjuk)
     local hsList, hsName, hsCd
-    if NS.HearthTurnIns then
+    if NS.HearthTurnIns and not mini then
         local ok, a, b, c = pcall(NS.HearthTurnIns)
         if ok then hsList, hsName, hsCd = a, b, c end
     end
     local hsShow = hsList and (#hsList >= 2 or state.isComplete)
     -- A kozelben levo tobbi quest (ha nem egy objective-re szukitettel)
-    local extras = (state.objIndex == nil) and state.extra or nil
+    local extras = (state.objIndex == nil and not mini) and state.extra or nil
     local nE = extras and #extras or 0
     -- Utvonal (a quest log tobbi questje, Planner\Suggestions.lua), minden modban
     local routeN = 0
-    if NS.PrepareTurnInRoute then
+    if NS.PrepareTurnInRoute and not mini then
         local ok, n = pcall(NS.PrepareTurnInRoute)
         if ok and n then routeN = n end
     end
@@ -1065,6 +1090,8 @@ local function Panel_Update()
         return cur + add
     end
     nbRows = grow(nbRows, nE, step)
+    -- minimalizalva a panel a tartalomhoz zsugorodik; sok objective-nel MINI_OBJ sor + gorgetes
+    if mini then oRows = math.min(#objs, MINI_OBJ) end
 
     -- Objective-ek (gorgetheto teruleten). A kozos elotag (pl. "Green Hills of Stranglethorn - ")
     -- lemarad, a teljes szoveg a tooltipben van.
@@ -1276,7 +1303,7 @@ local function Panel_Update()
         panel.footer:SetText(FooterText())
     end
     UpdateStats()
-    PanelFinish(y)
+    PanelFinish(y, false, nil, mini)
     ShowPanel()
 end
 

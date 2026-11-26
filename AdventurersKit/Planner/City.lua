@@ -7,6 +7,7 @@ local announced, BuildPickups, EstimateQuestTime, FormatTime, NEARBY_RADIUS, qpo
 local CITY_RADIUS, CITY_MAX, CITY_VISIBLE, CITY_ROW_H = 600, 40, 12, 19
 local CITY_W = 500 -- alap; a felhasznalo atmeretezheti (QuestFocusDB.citySize = { w, rows })
 local CITY_MIN_W, CITY_MAX_W, CITY_MIN_ROWS, CITY_MAX_ROWS = 430, 900, 3, 30
+local CITY_MINI_H = 40 -- minimalizalva: csak a fejlec (ikon + cim, Directions, minimalizalas, X)
 local function CityW()
     local s = QuestFocusDB and QuestFocusDB.citySize
     return math.max(CITY_MIN_W, math.min(CITY_MAX_W, tonumber(s and s.w) or CITY_W))
@@ -609,7 +610,16 @@ do -- kis lefele nyil a szoveg utan
     b.arrow:SetTexture("Interface\\Buttons\\Arrow-Down-Up")
     b:SetWidth(b:GetWidth() + 12)
 end
-city.guideBtn:SetPoint("RIGHT", cClose, "LEFT", -4, 0)
+-- Minimalizalas: csak a fejlec marad (cim a darabszammal, Directions, X). Karakterenkent
+-- mentve (NS.CharDB().cityMin), mint a panelen (NS.Style.MinimizeButton).
+city.minBtn = NS.Style.MinimizeButton(city, "cityMin", function()
+    if NS.RefreshCityList then NS.RefreshCityList() end
+end, {
+    min = L["Shrinks the list to its header (title with the number of quests, Directions)."],
+    restore = L["Shows the whole list again."],
+})
+city.minBtn:SetPoint("RIGHT", cClose, "LEFT", -4, 0)
+city.guideBtn:SetPoint("RIGHT", city.minBtn, "LEFT", -6, 0)
 city.guideBtn:SetScript("OnClick", function(self)
     if menu:IsShown() then menu:Hide() else ShowGuideMenu(self) end
 end)
@@ -884,6 +894,20 @@ local function RefreshCityList()
     city.dungeonBtn:SetShown(anyDungeon)
     city.lastBottom = 59
     city:SetHeight(-top + visH + city.lastBottom)
+    -- minimalizalva csak a fejlec latszik (a cimben a darabszam); a tobbi elrejtve
+    local mini = NS.Style.IsMinimized("cityMin")
+    city.minBtn.Refresh()
+    city.sep:SetShown(not mini)
+    city.hideBtn:SetShown(not mini)
+    grip:SetShown(not mini)
+    if mini then
+        for _, r in ipairs(needRows) do r:Hide() end
+        cScroll:Hide()
+        city.empty:Hide()
+        city.foot:Hide()
+        city.dungeonBtn:Hide()
+        city:SetHeight(CITY_MINI_H)
+    end
     if not city:IsShown() and (city.forced or (town and AutoOpen() and not city.closedHere)) then city:Show() end
 end
 

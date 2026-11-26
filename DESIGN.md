@@ -165,6 +165,15 @@ in "Same as /ak ...". From the right: X, then options 6px left of it, then dunge
 `[farm] [city] [dungeon] [options] [X]`. A new one goes on the left of farm. A button that is off is
 desaturated (farm); while it runs, the farm clock gets a green glow and a red X (stop) in the same spot. Use `S.IconButton(parent, icon, title, desc, onClick)`.
 
+**Minimize / restore.** The quest log's collapse icons: `Interface\\Buttons\\UI-MinusButton-Up` (minimize)
+and `UI-PlusButton-Up` (restore), `-Down` pushed, `UI-PlusButton-Hilight` (ADD) hover, 16px, right next to
+the close X (panel: `[options] [–] [X]`; city list: `[Directions] [–] [X]`). The tooltip title is
+Minimize / Restore. The state is saved per character (`NS.CharDB()[key]`: `panelMin`, `cityMin`). Use
+`S.MinimizeButton(parent, key, onToggle, { min = desc, restore = desc })`; `S.IsMinimized(key)` reads
+the state, `b.Refresh()` sets the icon. Minimized, the panel shows only the title row and the
+objective lines (no stat boxes, nearby, route or footer; its height fits the content); the city list
+shows only its header with the count.
+
 **◀ ▶ arrows.** `Interface\\Buttons\\UI-SpellbookIcon-PrevPage` / `-NextPage` with `-Up`, `-Down`,
 `-Disabled`, hover `UI-Common-MouseHilight` (ADD), 18px. Use `S.ArrowButton(parent, "prev" | "next")`.
 The buff reminder's choose-another arrow is `ChatFrame\\ChatFrameExpandArrow`, 12×22.
