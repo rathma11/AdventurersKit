@@ -733,6 +733,22 @@ test("dungeon wings: split lists, quest -> wing mapping, wing detection inside",
     local offer
     for _, s in ipairs(shown) do if s.which == "QUESTFOCUS_DUNGEONMODE" then offer = s end end
     eq(offer and offer.data, "Scarlet Monastery: Cathedral", "dungeon mode offer: the detected wing")
+    -- WoW: Forever signals: wing trash mob as target, the door you came in through, BRS rooms
+    W.subzone = ""
+    NS.ResetDetectedWings()
+    W.units.target = { name = "Scarlet Soldier", hostile = true, guid = "Creature-0-0-0-0-4286-0" }
+    eq(NS.DetectWing("Scarlet Monastery"), "Scarlet Monastery: Armory", "wing trash mob as target -> Armory")
+    W.units.target = nil
+    NS.ResetDetectedWings()
+    NS.SetLastOutdoorPos(1420, 0.8534, 0.3240)
+    eq(NS.DetectWing("Scarlet Monastery"), "Scarlet Monastery: Library", "the Library door you came in through")
+    NS.SetLastOutdoorPos(nil)
+    NS.ResetDetectedWings()
+    W.subzone = "Chamber of Battle"
+    eq(NS.DetectWing("Blackrock Spire"), "Lower Blackrock Spire", "Chamber of Battle is Lower Blackrock Spire")
+    W.subzone = "Elders' Square"
+    eq(NS.DetectWing("Stratholme"), "Stratholme: Undead", "Elders' Square is the Undead side")
+    NS.ResetDetectedWings()
     W.instance, W.subzone = nil, nil
     W.Fire("PLAYER_ENTERING_WORLD", false, false)
     W.Advance(3)
