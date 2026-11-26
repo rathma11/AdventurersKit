@@ -128,6 +128,7 @@ local function Build()
     if not dungeon then return end
     local area = ins.areaId
     local bosses = Bosses(dungeon)
+    local parent = NS.WingParent and NS.WingParent(dungeon)
     local known, e = DungeonQuestIds(dungeon)
     local groups = {}
     local active = false
@@ -138,9 +139,19 @@ local function Build()
         if not isHeader and qid then
             local q = NS.GetQuestieQuest(qid)
             local objs = q and NS.CollectTargets(q, done) or {}
-            local mine = known[qid] ~= nil or (q and NS.QuestDungeon and NS.QuestDungeon(q, qid) == dungeon)
-                or (q and area and tonumber(q.zoneOrSort) == area)
-            if not mine and area then
+            local mine
+            if parent then
+                -- szarny: csak ennek a szarnynak a questjei (a zoneOrSort / area minden szarnyra egy)
+                mine = known[qid] ~= nil
+                if not mine and q then
+                    local _, _, ws = NS.QuestDungeon(q, qid)
+                    for _, w in ipairs(ws or {}) do if w == dungeon then mine = true end end
+                end
+            else
+                mine = known[qid] ~= nil or (q and NS.QuestDungeon and NS.QuestDungeon(q, qid) == dungeon)
+                    or (q and area and tonumber(q.zoneOrSort) == area)
+            end
+            if not mine and area and not parent then
                 for _, o in ipairs(objs) do
                     if not o.completed and not o.turnIn then
                         for _, s in ipairs(o.sources or {}) do
@@ -154,11 +165,28 @@ local function Build()
                 local g = { kind = "q", qid = qid, title = title, done = done, level = q and q.level, objs = {}, order = i }
                 local key
                 local turnInside = false
+                local localOpen, alsoSet = false, nil
                 for _, o in ipairs(objs) do
                     local idx, hint, inside = ObjInfo(o, bosses, area)
-                    if o.turnIn and inside then turnInside = true end
-                    if not o.completed and idx and (not key or idx < key) then key = idx end
-                    g.objs[#g.objs + 1] = { kind = "o", qid = qid, o = o, hint = hint, idx = idx, order = #g.objs, inside = inside }
+                    -- szarnyban: a masik szarny objective-je nem sor ("also: ..." a questnel)
+                    local other
+                    if parent and not o.turnIn then
+                        local here
+                        for _, s in ipairs(o.sources or {}) do
+                            local w = NS.WingOfSource(parent, s)
+                            if w == dungeon then here = true elseif w then other = other or w end
+                        end
+                        if here then other = nil end
+                    end
+                    if other then
+                        if not o.completed then alsoSet = alsoSet or {}; alsoSet[other] = true end
+                    else
+                        if not o.turnIn and not o.completed then localOpen = true end
+                        if o.turnIn and inside then turnInside = true end
+                        if not o.completed and idx and (not key or idx < key) then key = idx end
+                        g.objs[#g.objs + 1] = { kind = "o", qid = qid, o = o, hint = hint, idx = idx, order = #g.objs,
+                            inside = inside }
+                    end
                 end
                 if #objs == 0 then
                     g.objs[1] = { kind = "o", qid = qid, o = { desc = L["No objective data for this quest."], completed = done },
@@ -170,7 +198,12 @@ local function Build()
                     if ka ~= kb then return ka < kb end
                     return a.order < b.order
                 end)
-                g.open = not done or turnInside
+                if alsoSet then
+                    g.also = {}
+                    for _, w in ipairs(NS.DungeonWingsOf(parent) or {}) do if alsoSet[w] then g.also[#g.also + 1] = w end end
+                end
+                -- szarnyban: nyitott, ha itt van meg teendo (a tobbi szarny resze "also")
+                if parent and not done then g.open = localOpen else g.open = not done or turnInside end
                 if g.open then active = true end
                 g.key = g.open and (key or 0) or 1000
                 groups[#groups + 1] = g
@@ -471,6 +504,7 @@ NS.ShowPrepInside = function()
             local col = d.open and "|cffffd100" or "|cff808080"
             txt = (d.open and "" or ICON_DONE) .. col .. ("[%s] %s|r"):format(tostring(d.level or "?"), d.title or "?")
                 .. (d.done and ("  |cff60ff60(" .. L["ready"] .. ")|r") or "")
+                .. (d.also and ("  |cff999999(" .. (L["also: %s"]):format(NS.WingShortList(d.also)) .. ")|r") or "")
         elseif d.kind == "pick" then
             txt = (d == nx and ICON_NEXT or ICON_PICK) .. ("|cffffff00! [%s] %s|r"):format(tostring(d.level or "?"), d.name or "?")
                 .. (d.hint and ("  |cff999999" .. d.hint .. "|r") or "")
@@ -576,6 +610,17 @@ end
 
 NS.PrepCheckInside = function()
     local d = NS.PrepActive and NS.PrepActive()
+    -- szarny: ha bent kiderul, hogy masik szarnyban vagy (alzona / boss), arra valtunk
+    local parent = d and NS.WingParent and NS.WingParent(d)
+    if parent and InstanceMatches(d) and NS.PrepSetDungeon then
+        local w, how = NS.DetectWing(parent)
+        if w and w ~= d then
+            NS.Debug("prep", "wing detected (%s): %s instead of %s", tostring(how), w, d)
+            NS.PrepSetDungeon(w)
+            d = w
+            if ins.on then ins.hadWork = false end
+        end
+    end
     local now = d and InstanceMatches(d) or false
     if now and not ins.on then Enter()
     elseif now then Update()
@@ -599,6 +644,19 @@ local function InstanceDungeon()
     if not (IsInInstance and IsInInstance()) then return end
     local iname = GetInstanceInfo()
     local best
+    -- tobb szarnyu dungeon (a kliens egy nevet ad minden szarnyra): a felismert szarny, kulonben
+    -- az elso szarny, amelynek questje a logodban van, kulonben az elso szarny
+    for parent, wings in pairs(NS.DungeonWingList or {}) do
+        if InstanceMatches(parent) then
+            local w = NS.DetectWing(parent)
+            if w then return w end
+            for _, x in ipairs(wings) do
+                local e = NS.CollectDungeon and NS.CollectDungeon(x)
+                for _, d in ipairs(e and e.quests or {}) do if d.inLog then return x end end
+            end
+            return wings[1]
+        end
+    end
     for _, n in ipairs(NS.DungeonNames and NS.DungeonNames() or {}) do
         if InstanceMatches(n) then
             if Norm(n:match("^(.-):") or n) == Norm(iname) then return n end
@@ -640,6 +698,9 @@ NS.MaybeAskDungeonMode = function()
     end
     -- mar erre a dungeonra fut a prep mod: a beluli fazis kezeli
     if NS.PrepActive and NS.PrepActive() == name then return end
+    -- ugyanennek a dungeonnak masik szarnyara fut: a szarnyvaltast a beluli fazis intezi
+    local cur = NS.PrepActive and NS.PrepActive()
+    if cur and NS.WingParent and NS.WingParent(cur) and NS.WingParent(cur) == NS.WingParent(name) then return end
     if askedEntry == name then return end
     if InCombatLockdown() then
         NS.Debug("prep", "entered %s: in combat, offer dungeon mode after combat", name)
@@ -660,9 +721,18 @@ local ev = CreateFrame("Frame")
 ev:RegisterEvent("PLAYER_ENTERING_WORLD")
 ev:RegisterEvent("ZONE_CHANGED_NEW_AREA")
 ev:RegisterEvent("PLAYER_REGEN_ENABLED")
+ev:RegisterEvent("ZONE_CHANGED")
+ev:RegisterEvent("ZONE_CHANGED_INDOORS")
+ev:RegisterEvent("PLAYER_TARGET_CHANGED")
 ev:SetScript("OnEvent", function(_, event)
     if event == "PLAYER_REGEN_ENABLED" then
         if askPending then askPending = false; NS.MaybeAskDungeonMode() end
+        return
+    end
+    -- alzona / celpont valtas bent: csak a szarny felismereshez (tobb szarnyu dungeon)
+    if event == "ZONE_CHANGED" or event == "ZONE_CHANGED_INDOORS" or event == "PLAYER_TARGET_CHANGED" then
+        local d = NS.PrepActive and NS.PrepActive()
+        if ins.on and d and NS.WingParent and NS.WingParent(d) and not InCombatLockdown() then NS.PrepCheckInside() end
         return
     end
     C_Timer.After(1, function()
@@ -671,6 +741,7 @@ ev:SetScript("OnEvent", function(_, event)
             if QuestFocusDB then NS.MaybeAskDungeonMode() end
         else
             askedEntry, askPending = nil, false -- kovetkezo belepeskor ujra kerdez
+            if NS.ResetDetectedWings then NS.ResetDetectedWings() end
             StaticPopup_Hide("QUESTFOCUS_DUNGEONMODE")
         end
     end)

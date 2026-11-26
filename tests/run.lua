@@ -636,6 +636,113 @@ test("dungeon prep: suggestion view stays hidden while prepping", function()
     eq(panel.title:GetText(), "What next?", "...with their title")
 end)
 
+-- Multi-wing dungeons (Scarlet Monastery, Dire Maul, Stratholme, Blackrock Spire) are listed per
+-- wing: own level range and quests; a quest of several wings is under each ("also: ..."); inside,
+-- the wing is detected (subzone / boss) and only its objectives show.
+test("dungeon wings: split lists, quest -> wing mapping, wing detection inside", function()
+    local DB = Q.modules.QuestieDB
+    local AQ = Q.modules.AvailableQuests
+    -- names: wings instead of the merged dungeon
+    local names = {}
+    for _, n in ipairs(NS.DungeonNames()) do names[n] = true end
+    for _, w in ipairs({ "Scarlet Monastery: Graveyard", "Scarlet Monastery: Library", "Scarlet Monastery: Armory",
+        "Scarlet Monastery: Cathedral", "Dire Maul: East", "Dire Maul: West", "Dire Maul: North", "Stratholme: Living",
+        "Stratholme: Undead", "Lower Blackrock Spire", "Upper Blackrock Spire", "Maraudon" }) do
+        check(names[w], "dungeon names: " .. w)
+    end
+    for _, p in ipairs({ "Scarlet Monastery", "Dire Maul", "Stratholme", "Blackrock Spire" }) do
+        check(not names[p], "no merged entry: " .. p)
+    end
+    local byName = {}
+    for _, e in ipairs(NS.DungeonsForLevel(37)) do byName[e.name] = e end
+    local lib = byName["Scarlet Monastery: Library"]
+    check(lib and lib.lo == 33 and lib.hi == 41, "Library has its own level range in the level-37 list")
+    check(byName["Scarlet Monastery: Graveyard"] and byName["Scarlet Monastery: Cathedral"], "level 37: several SM wings listed")
+    check(not byName["Scarlet Monastery"], "level 37: no merged Scarlet Monastery row")
+
+    -- quests: table (Journal wing lists), boss objective, wing-area spawn, unknown
+    Q.NPC(3977, "High Inquisitor Whitemane", 10010, { { -1, -1 } })
+    Q.NPC(6487, "Arcanist Doan", 10008, { { -1, -1 } })
+    Q.NPC(9901, "Scarlet Defender", 10009, { { -1, -1 } })
+    Q.NPC(9902, "SM Giver", 85, { { 60, 30 } })
+    local function SMQuest(id, name, objs)
+        local q = Q.Quest({ id = id, name = name, zone = 796, starter = 9902, finisher = 9902, level = 38, objectives = objs })
+        for _, o in ipairs(objs or {}) do q.ObjectiveData[#q.ObjectiveData + 1] = { Type = o.Type, Id = o.Id } end
+        return q
+    end
+    SMQuest(1049, "Compendium of the Fallen")
+    SMQuest(1053, "In the Name of the Light")
+    SMQuest(9801, "Whitemane Test", { Q.KillObjective(3977, 1) })
+    SMQuest(9802, "Defender Test", { Q.KillObjective(9901, 5) })
+    SMQuest(9803, "Two Wings", { Q.KillObjective(6487, 1), Q.KillObjective(3977, 1) })
+    SMQuest(9804, "Unknown Wing")
+    NS.ResetQuestWings()
+    local function wings(id) local _, _, ws = NS.QuestDungeon(Q.quests[id], id); return table.concat(ws or {}, ",") end
+    eq(NS.QuestDungeon(Q.quests[1049], 1049), "Scarlet Monastery: Library", "Compendium of the Fallen -> Library")
+    eq(wings(1053), "Scarlet Monastery: Library,Scarlet Monastery: Armory,Scarlet Monastery: Cathedral",
+        "In the Name of the Light: Library, Armory, Cathedral (Journal list)")
+    eq(NS.QuestDungeon(Q.quests[9801], 9801), "Scarlet Monastery: Cathedral", "boss objective -> its wing")
+    eq(NS.QuestDungeon(Q.quests[9802], 9802), "Scarlet Monastery: Armory", "mob in a wing area -> that wing")
+    eq(wings(9803), "Scarlet Monastery: Library,Scarlet Monastery: Cathedral", "objectives in two wings -> both")
+    eq(#(select(3, NS.QuestDungeon(Q.quests[9804], 9804)) or {}), 4, "unknown -> every wing (nothing missed)")
+    eq(NS.QuestDungeonParent(Q.quests[9801], 9801), "Scarlet Monastery", "parent name")
+
+    local oldPtrs, oldAvail = DB.QuestPointers, AQ.__availableQuests
+    DB.QuestPointers = { [1049] = true, [1053] = true, [9801] = true, [9802] = true, [9803] = true, [9804] = true }
+    AQ.__availableQuests = { [1049] = true, [1053] = true }
+    NS.ResetDungeonQuestIds()
+    local e = NS.CollectDungeon("Scarlet Monastery: Library")
+    local inLib = {}
+    for _, d in ipairs(e and e.quests or {}) do inLib[d.qid] = d end
+    check(inLib[1049] and inLib[9803] and inLib[1053], "Library list: its quests (and the multi-wing ones)")
+    check(not inLib[9801] and not inLib[9802], "Library list: no Cathedral / Armory only quests")
+    eq(inLib[1053] and NS.WingShortList(inLib[1053].also), "Armory, Cathedral", "multi-wing quest: also note")
+
+    -- inside: prep on the Graveyard, the subzone says Library -> switch; only Library objectives
+    if NS.state.questId then NS.C.ClearQuest() end
+    local oldLog, oldQL = W.log, Q.modules.QuestiePlayer.currentQuestlog
+    Q.SetLog({ { qid = 9803 } })
+    local oldShow = StaticPopup_Show
+    local shown = {}
+    StaticPopup_Show = function(which, a1, a2, data) shown[#shown + 1] = { which = which, data = data } end
+    NS.StartPrep("Scarlet Monastery: Graveyard")
+    W.instance = { name = "Scarlet Monastery", type = "party", instanceID = 189 }
+    W.subzone = "Athenaeum"
+    W.Fire("PLAYER_ENTERING_WORLD", false, false)
+    W.Fire("ZONE_CHANGED_NEW_AREA")
+    W.Advance(3)
+    eq(NS.PrepActive(), "Scarlet Monastery: Library", "wing detected from the subzone: prep moves to Library")
+    check(NS.PrepIsInside(), "inside phase on")
+    for _, s in ipairs(shown) do check(s.which ~= "QUESTFOCUS_DUNGEONMODE", "no dungeon mode offer for another wing") end
+    local row
+    local descs = {}
+    for _, r in ipairs(NS.panel.prepLines or {}) do
+        local d = r.data
+        if d and d.kind == "q" and d.qid == 9803 then row = d end
+        if d and d.kind == "o" and d.qid == 9803 then descs[#descs + 1] = d.o.desc end
+    end
+    check(row, "quest row shown")
+    eq(row and NS.WingShortList(row.also), "Cathedral", "quest row: also Cathedral")
+    eq(#descs, 1, "only the Library objective is a row")
+    check(contains(descs[1], "Arcanist Doan"), "...it is Arcanist Doan: " .. tostring(descs[1]))
+    NS.StopPrep(true)
+    -- the offer picks the detected wing
+    W.subzone = "Crusader's Chapel"
+    W.Fire("ZONE_CHANGED_NEW_AREA")
+    W.Advance(3)
+    local offer
+    for _, s in ipairs(shown) do if s.which == "QUESTFOCUS_DUNGEONMODE" then offer = s end end
+    eq(offer and offer.data, "Scarlet Monastery: Cathedral", "dungeon mode offer: the detected wing")
+    W.instance, W.subzone = nil, nil
+    W.Fire("PLAYER_ENTERING_WORLD", false, false)
+    W.Advance(3)
+    StaticPopup_Show = oldShow
+    W.log, Q.modules.QuestiePlayer.currentQuestlog = oldLog, oldQL
+    DB.QuestPointers, AQ.__availableQuests = oldPtrs, oldAvail
+    NS.ResetDungeonQuestIds()
+    NS.ResetQuestWings()
+end)
+
 -- 0.7.3: the prep list comes from Questie only (every quest of the dungeon), quest chains show
 -- their next step, quests you can't pick up yet show greyed, a quest that starts from a looted
 -- item goes into the "starts inside" note, and the entrance is a title button, not a row.

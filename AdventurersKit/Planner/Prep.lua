@@ -666,6 +666,14 @@ NS.PrepRefresh = function(force)
     Refresh()
 end
 
+-- (PlannerPrepInside.lua: tobb szarnyu dungeonban a felismert szarnyra valt, a mod megy tovabb)
+NS.PrepSetDungeon = function(name)
+    if not (prep.dungeon and name) or prep.dungeon == name then return end
+    prep.dungeon, prep.dirty, prep.sel, prep.markedKey = name, true, nil, nil
+    local c = CharDB()
+    if c and QuestFocusDB then c.prepDungeon = name end
+end
+
 NS.StartPrep = function(name, restoring)
     if not name then return end
     -- az elozo allapot (fokuszalt quest + objective) a megszakitashoz (StopPrep restore)

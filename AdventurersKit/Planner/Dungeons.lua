@@ -101,11 +101,18 @@ end
 local CLASSIC = {
     { "Ragefire Chasm", 13, 18 }, { "Wailing Caverns", 17, 24 }, { "The Deadmines", 17, 26 },
     { "Shadowfang Keep", 22, 30 }, { "Blackfathom Deeps", 24, 32 }, { "The Stockade", 24, 32 },
-    { "Gnomeregan", 29, 38 }, { "Razorfen Kraul", 29, 38 }, { "Scarlet Monastery", 34, 45 },
+    { "Gnomeregan", 29, 38 }, { "Razorfen Kraul", 29, 38 },
     { "Razorfen Downs", 37, 46 }, { "Uldaman", 41, 51 }, { "Zul'Farrak", 44, 54 }, { "Maraudon", 46, 55 },
-    { "Sunken Temple", 50, 56 }, { "Blackrock Depths", 52, 60 }, { "Blackrock Spire", 55, 60 },
-    { "Dire Maul", 55, 60 }, { "Scholomance", 58, 60 }, { "Stratholme", 58, 60 },
+    { "Sunken Temple", 50, 56 }, { "Blackrock Depths", 52, 60 }, { "Scholomance", 58, 60 },
 }
+-- tobb szarnyu dungeonok (Scarlet Monastery, Dire Maul, Stratholme, Blackrock Spire): szarnyankent,
+-- sajat szintsavval (PlannerDungeonWings.lua)
+for _, parent in ipairs({ "Scarlet Monastery", "Blackrock Spire", "Dire Maul", "Stratholme" }) do
+    for _, w in ipairs(NS.DungeonWingsOf and NS.DungeonWingsOf(parent) or {}) do
+        local i = NS.WingInfo(w)
+        CLASSIC[#CLASSIC + 1] = { w, i.lo, i.hi }
+    end
+end
 
 local function InLog(qid)
     local QP = NS.Module("QuestiePlayer")
@@ -159,7 +166,23 @@ local function CollectQuestie(level, only)
     local QP = NS.Module("QuestiePlayer")
     local ids = {}
     for _, e in ipairs(out) do
-        for qid in pairs(DungeonQuestIds(e.name)) do ids[qid] = false end
+        for qid in pairs(DungeonQuestIds((NS.WingParent and NS.WingParent(e.name)) or e.name)) do ids[qid] = false end
+        -- a szarny tabla questjei (a te fajodnak / kasztodnak), akkor is, ha a Questie kint tarolja
+        for qid in pairs(NS.WingQuestIds and NS.WingQuestIds(e.name) or {}) do
+            local wq = NS.GetQuestieQuest(qid)
+            local ok = true
+            if wq and QP then
+                if type(QP.HasRequiredRace) == "function" then
+                    local good, r = pcall(QP.HasRequiredRace, wq.requiredRaces)
+                    if good and not r then ok = false end
+                end
+                if type(QP.HasRequiredClass) == "function" then
+                    local good, r = pcall(QP.HasRequiredClass, wq.requiredClasses)
+                    if good and not r then ok = false end
+                end
+            end
+            if wq and ok and ids[qid] == nil then ids[qid] = false end
+        end
         for qid in pairs(ForeverQuestIds(e.name)) do ids[qid] = false end
     end
     for qid in pairs(AQ and type(AQ.__availableQuests) == "table" and AQ.__availableQuests or {}) do ids[qid] = false end
@@ -167,16 +190,30 @@ local function CollectQuestie(level, only)
     for qid, inLog in pairs(ids) do
         inLog = inLog or InLog(qid)
         local q = NS.GetQuestieQuest(qid) or BuiltinQuest(qid)
-        local dname = q and NS.QuestDungeon(q, qid)
-        local e = dname and byName[dname]
-        if e and not q.isHidden and (inLog or not NS.QuestIsDone(qid)) then
+        local dname, _, wings
+        if q then dname, _, wings = NS.QuestDungeon(q, qid) end
+        -- szarny quest, aminek a zoneOrSort-ja kint van (pl. Hearts of Zeal): a szarny tablabol
+        local tw = NS.WingsOfQuestId and NS.WingsOfQuestId(qid)
+        if tw then wings = tw; dname = tw[1] end
+        if q and not q.isHidden and (inLog or not NS.QuestIsDone(qid)) then
             local giver
             if type(q.Starts) == "table" and type(q.Starts.NPC) == "table" and q.Starts.NPC[1] then
                 local npc = NS.GetNPC(q.Starts.NPC[1])
                 giver = npc and npc.name
             end
-            e.quests[#e.quests + 1] = { qid = qid, name = q.name, level = q.level, requires = q.requiredLevel,
-                note = giver, inLog = inLog, quest = (not q.builtin) and q or nil, startItem = StartsFromItemOnly(q) or nil }
+            -- tobb szarnyu quest: minden szarnyanal szerepel ("also: ..." a tobbire)
+            for _, name in ipairs(wings or { dname }) do
+                local e = byName[name]
+                if e then
+                    local also
+                    for _, w in ipairs(wings or {}) do
+                        if w ~= name then also = also or {}; also[#also + 1] = w end
+                    end
+                    e.quests[#e.quests + 1] = { qid = qid, name = q.name, level = q.level, requires = q.requiredLevel,
+                        note = giver, inLog = inLog, quest = (not q.builtin) and q or nil,
+                        startItem = StartsFromItemOnly(q) or nil, also = also }
+                end
+            end
         end
     end
     return out
@@ -342,6 +379,7 @@ local function Row(i)
             if d.requires then Tip.Text(tt, (L["Requires level %d"]):format(d.requires)) end
             if d.note then Tip.Line(tt, (L["Quest giver: %s"]):format(d.note)) end
             if d.inLog then Tip.Text(tt, L["Already in your quest log"], Tip.GOOD) end
+            if d.also then Tip.Text(tt, (L["Also: %s"]):format(NS.WingShortList(d.also))) end
         else
             tt = Tip.Begin(self, "ANCHOR_RIGHT", self.dungeon or "?")
             Tip.Text(tt, (L["Level %d-%d"]):format(d.lo, d.hi))
@@ -393,6 +431,7 @@ local function Refresh()
             local info = NS.QuestExtraInfo and NS.GetQuestieQuest(q.qid) and NS.QuestExtraInfo(q.qid)
             if info and info.chainPos then tag = ("   %s|cffb48cff%d/%d|r"):format(chain, info.chainPos, info.chainLen) end
             if q.inLog then tag = tag .. "     |cff60ff60(" .. L["in log"] .. ")|r" end
+            if q.also then tag = tag .. "  |cff999999(" .. (L["also: %s"]):format(NS.WingShortList(q.also)) .. ")|r" end
             r.text:SetText(("    %s[%s] %s|r%s"):format(hex, tostring(q.level or "?"), q.name or "?", tag))
             r.right:SetText(q.requires and (L["from level %d"]):format(q.requires) or "")
             r:ClearAllPoints()
@@ -444,7 +483,10 @@ NS.DungeonNames = function()
     local function add(n) if n and not seen[n] then seen[n] = true; out[#out + 1] = n end end
     for _, c in ipairs(CLASSIC) do add(c[1]) end
     for _, d in ipairs(NS.ForeverDungeons or {}) do add(d[1]) end
-    for name in pairs(NS.DungeonEntrances or {}) do add(name) end
+    for name in pairs(NS.DungeonEntrances or {}) do
+        -- szarnyakra bontott dungeon szuloje (pl. "Scarlet Monastery") nem kulon dungeon
+        if not (NS.DungeonWingsOf and NS.DungeonWingsOf(name)) then add(name) end
+    end
     table.sort(out)
     return out
 end

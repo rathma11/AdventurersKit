@@ -38,6 +38,7 @@ Planner\DungeonQuests.lua
 Planner\Route.lua
 Planner\DungeonEntrances.lua
 Planner\DungeonBosses.lua
+Planner\DungeonWings.lua
 Planner\Dungeons.lua
 Planner\Popup.lua
 Planner\Travel.lua

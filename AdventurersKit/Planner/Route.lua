@@ -282,10 +282,25 @@ local function QuestDungeon(q, qid)
     if fq then return fq[1], false end
     local zs = tonumber(q.zoneOrSort)
     if not zs then return end
-    if DUNGEONS[zs] then return DUNGEONS[zs], false end
+    local name = DUNGEONS[zs]
+    if name then
+        -- tobb szarnyu dungeon (Planner\DungeonWings.lua): a quest szarnya(i); quest nelkul
+        -- (csak zoneOrSort) a szulo dungeon neve
+        local id = qid or q.Id or q.id
+        if id and NS.DungeonWingsOf and NS.DungeonWingsOf(name) then
+            local wings = NS.QuestWings(q, id, name)
+            return wings[1], false, wings
+        end
+        return name, false
+    end
     if RAIDS[zs] then return RAIDS[zs], true end
 end
 NS.QuestDungeon = QuestDungeon
+-- A szulo dungeon (szarny nelkul), pl. "Scarlet Monastery"
+NS.QuestDungeonParent = function(q, qid)
+    local name, raid = QuestDungeon(q, qid)
+    return (NS.WingParent and NS.WingParent(name)) or name, raid
+end
 -- Listasor cimke: |cffff7040[Dungeon: Wailing Caverns]|r (raidnel lila); a sor elejere
 -- kerul (a hosszu quest nev a vegen vagodik le, igy a cimke mindig latszik)
 NS.DungeonTag = function(q, qid)
