@@ -92,7 +92,8 @@ NS.Print, NS.PrintAlways, NS.Loud = Print, PrintAlways, Loud
 -- Ami itt nincs, a kozos QuestFocusDB-bol olvas (__index).
 -- Elso alkalommal karakterenkent a korabbi kozos ertekek masolatabol indul.
 ---------------------------------------------------------------------------
-NS.CHAR_KEYS = { "buffItems", "customBuffs", "buffWarn", "classPref", "zoneFocus", "noZonePrompt", "zoneAutoFollow" }
+NS.CHAR_KEYS = { "buffItems", "customBuffs", "buffWarn", "classPref", "zoneFocus", "noZonePrompt", "zoneAutoFollow",
+    "bankSnap" } -- bankSnap: a bank tartalma (Bags modul, nyitott banknal mentve)
 -- Zona fokusz: regen kozos volt (QuestFocusDB.zoneFocus / noZonePrompt / zoneAutoFollow), igy egy alt
 -- a main fokuszat (es elrejtett quest listajat) orokolte. Egyszeri atkoltoztetes: a beallitasokat az elso
 -- belepo karakter kapja, a kozos kulcsok torlodnek. Az aktiv fokuszt csak a sajat karaktere kaphatja meg

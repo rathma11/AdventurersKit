@@ -2616,6 +2616,70 @@ test("bags: equipment sets to bank / from bank", function()
     _G.MerchantFrame.__shown = merchantShown
 end)
 
+-- A quest item left in the bank: the bank snapshot (per character) makes the panel, the route and the
+-- city errands say "take it out"; once it is back in the bags the warning is gone
+test("bank snapshot: quest items left in the bank are flagged", function()
+    local savedLog, savedQL = W.log, _G.QuestiePlayer.currentQuestlog
+    local savedItems = W.items
+    local q = Q.Quest({ id = 160, name = "Deliver the Relic", finisher = 900, starter = 900,
+        objectives = { { Type = "item", Id = 9202, Description = "Ancient Shard", Needed = 3, Collected = 0, Completed = false } } })
+    q.sourceItemId = 9201 -- the relic the quest giver handed over
+    Q.SetLog({ { qid = 160 }, { qid = 100 } })
+    W.items = {}
+    W.contents = { [0] = { size = 4 }, [1] = { size = 0 }, [2] = { size = 0 }, [3] = { size = 0 }, [4] = { size = 0 },
+        [-1] = { size = 4, { id = 9201, count = 1 }, { id = 9202, count = 3 }, { id = 9999, count = 5 } } }
+    for b = 5, 10 do W.contents[b] = { size = 0 } end
+    NS.CharDB().bankSnap = nil
+    eq(#NS.QuestBankItems(160), 0, "no snapshot yet: nothing flagged")
+    W.bankOpen = true
+    W.Fire("BANKFRAME_OPENED")
+    local snap = NS.CharDB().bankSnap
+    check(snap and snap.items[9201] == 1 and snap.items[9202] == 3, "bank opened: snapshot saved per character")
+    check(rawget(NS.CharDB(), "bankSnap") ~= nil and QuestFocusDB.bankSnap == nil, "...in the character store, not account-wide")
+    W.bankOpen = nil
+    W.Fire("BANKFRAME_CLOSED")
+
+    local list = NS.QuestBankItems(160)
+    eq(#list, 2, "the source item and the collected objective item are in the bank")
+    eq(#NS.QuestBankItems(100), 0, "a kill quest is not flagged")
+    NS.SelectQuest(160, "Deliver the Relic", false, true)
+    NS.Panel_Update()
+    check(NS.panel.bankRow and NS.panel.bankRow:IsShown(), "panel: 'Item in the bank' row shown")
+    check(contains(NS.panel.bankRow and NS.panel.bankRow.text:GetText(), "Item in the bank"), "...with its text")
+    W.Advance(1)
+    check(contains(NS.panel.footer:GetText(), "from the bank first"), "footer: get it from the bank first: " .. tostring(NS.panel.footer:GetText()))
+    local errand
+    for _, l in ipairs(NS.DebugSnapshotLines("city")) do if contains(l, "Banker:") then errand = l end end
+    check(errand and contains(errand, "take out 2 quest item"), "city errand: take out 2 quest items: " .. tostring(errand))
+
+    -- the bags hold enough again: the warning goes away
+    W.items = { [9201] = 1, [9202] = 3 }
+    eq(#NS.QuestBankItems(160), 0, "items back in the bags: not flagged")
+    NS.Panel_Update()
+    W.Advance(1)
+    check(not NS.panel.bankRow:IsShown(), "panel row hidden again")
+    check(not contains(NS.panel.footer:GetText(), "from the bank first"), "footer back to normal")
+
+    -- a From bank move updates the snapshot
+    local merchantShown = _G.MerchantFrame.__shown
+    _G.MerchantFrame.__shown = false -- an open merchant would stop the move (it would sell)
+    W.items = {}
+    W.bankOpen = true
+    W.Fire("BANKFRAME_OPENED")
+    NS.BankMoveIds("withdraw", { [9201] = true })
+    W.Advance(2, 0.05)
+    eq(NS.CharDB().bankSnap.items[9201], nil, "after the move the snapshot no longer has the relic")
+    W.bankOpen = nil
+    W.Fire("BANKFRAME_CLOSED")
+    _G.MerchantFrame.__shown = merchantShown
+
+    NS.SelectQuest(nil)
+    NS.CharDB().bankSnap = nil
+    W.contents, W.items = {}, savedItems
+    W.log, _G.QuestiePlayer.currentQuestlog = savedLog, savedQL
+    Q.quests[160] = nil
+end)
+
 -- The bottom To bank / From bank buttons exist only while the bank is open; closed, they leave no gap
 test("bags: bank buttons only at the bank", function()
     local list = _G.QuestFocusBagList

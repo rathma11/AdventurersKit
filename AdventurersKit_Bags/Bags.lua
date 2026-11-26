@@ -158,6 +158,30 @@ local function BankCounts()
         end
         return counts
     end
+    return NS.BagCacheBankCounts()
+end
+
+-- A bank tartalmanak mentese karakterenkent (csak nyitott banknal olvashato): ebbol tudja a
+-- panel / utvonal / varos lista, hogy egy questhez kello item a bankban maradt (Planner\Route.lua).
+-- Ha valtozott, a panel ujrarajzol (a figyelmeztetes megjelenik / eltunik).
+local snapKey
+local function SaveBankSnapshot()
+    if not bankOpen or not NS.CharDB then return end
+    local counts = BankCounts()
+    local t = {}
+    for id, n in pairs(counts) do t[#t + 1] = id .. "=" .. n end
+    table.sort(t)
+    local key = table.concat(t, ",")
+    NS.CharDB().bankSnap = { t = time and time() or 0, items = counts }
+    if key ~= snapKey then
+        snapKey = key
+        if NS.Panel_Update then pcall(NS.Panel_Update) end
+    end
+end
+NS.SaveBankSnapshot = SaveBankSnapshot
+
+NS.BagCacheBankCounts = function()
+    local counts = {}
     local B = Bags()
     local cache = B and B.player and B.player.cache
     if type(cache) ~= "table" then return counts end
@@ -889,6 +913,7 @@ local function FinishMove(reason)
     NS.Loud(Print, msg)
     m.result = { moved = m.moved, left = left, reason = reason, equipped = m.equipped or 0 }
     NS.lastBankMove = m.result
+    SaveBankSnapshot() -- a mozgatas utan a mentett bank tartalom is friss
     if NS.UpdateBankButtons then NS.UpdateBankButtons() end
 end
 
@@ -1436,6 +1461,7 @@ ev:RegisterEvent("PLAYER_REGEN_ENABLED")
 ev:RegisterEvent("UPDATE_BINDINGS")
 ev:RegisterEvent("BANKFRAME_OPENED")
 ev:RegisterEvent("BANKFRAME_CLOSED")
+ev:RegisterEvent("PLAYERBANKSLOTS_CHANGED") -- fo bank slot valtozott (a BAG_UPDATE_DELAYED-del egyutt frissit)
 if C_EquipmentSet then pcall(ev.RegisterEvent, ev, "EQUIPMENT_SETS_CHANGED") end -- a szett sorok frissulnek
 local pending
 ev:SetScript("OnEvent", function(_, event)
@@ -1444,6 +1470,7 @@ ev:SetScript("OnEvent", function(_, event)
         if not bankOpen and mover then FinishMove("closed") end
         NS.UpdateBankButtons()
         RefreshBagList() -- a bank tartalma most elo (vagy ujra a cache)
+        SaveBankSnapshot()
         return
     end
     if event == "PLAYER_LOGIN" then
@@ -1461,6 +1488,7 @@ ev:SetScript("OnEvent", function(_, event)
         pending = false
         RefreshBagList()
         UpdateUseButton()
+        if bankOpen then SaveBankSnapshot() end -- bank taska / fo bank valtozott
     end)
 end)
 

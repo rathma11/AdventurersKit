@@ -344,6 +344,14 @@ local function CityNeeds()
                 text = L["XP food: none in your bags"] }
         end
     end
+    -- quest item a bankban (a quest nalad kell legyen): ki kell venni (Planner\Route.lua)
+    if NS.BankNeededItems then
+        local ok, list = pcall(NS.BankNeededItems)
+        if ok and type(list) == "table" and #list > 0 then
+            out[#out + 1] = { kind = "Banker", icon = "Interface\\Minimap\\Tracking\\Banker",
+                text = (L["Bank: take out %d quest item(s) - %s"]):format(#list, NS.BankItemsText(list)) }
+        end
+    end
     for _, e in ipairs(out) do
         local ok, p, d = pcall(NS.NearestTownsfolk, e.kind)
         if ok and p then e.point, e.dist = p, d end

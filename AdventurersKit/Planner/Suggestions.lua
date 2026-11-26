@@ -339,7 +339,11 @@ local function RouteText(i, s)
     local name = s.done and ("|cffffff00" .. L["Turn in: "] .. "|r" .. (s.title or "?")) or (s.title or "?")
     local leg = YdText(s.dist and math.floor(s.dist + 0.5)) -- tolad legvonalban
     local eta = not s.done and NS.QuestEta(s.objs)
-    return ("%d. %s  %s%s"):format(i, name, leg, eta and ("  |cff999999" .. eta .. "|r") or "")
+    -- kello item a bankban (Planner\Route.lua): bank ikon a nev elott
+    local bank = s.qid and NS.QuestBankItems and #NS.QuestBankItems(s.qid) > 0
+    if bank then name = NS.BANK_ICON .. " " .. name end
+    return ("%d. %s  %s%s%s"):format(i, name, leg, eta and ("  |cff999999" .. eta .. "|r") or "",
+        bank and ("  |cffff9933" .. L["item in the bank"] .. "|r") or "")
 end
 
 -- Fejlec: gomb, hogy tooltipben mutathassa a listat, ha nem latszik (vagy nem latszik mind)

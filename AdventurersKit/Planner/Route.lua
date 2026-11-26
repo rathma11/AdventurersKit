@@ -342,6 +342,76 @@ local function EstimateQuestTime(q)
 end
 NS.EstimateQuestTime = EstimateQuestTime
 
+---------------------------------------------------------------------------
+-- Quest item a bankban: a bank tartalmat csak nyitott banknal lehet olvasni, ezert a
+-- Bags modul pillanatkepet ment rola karakterenkent (NS.CharDB().bankSnap = { t, items =
+-- { [itemID] = db } }). Ha egy questhez nalad kell lennie egy itemnek (a quest adta / hasznalni
+-- kell: sourceItemId, requiredSourceItems; vagy gyujtendo / leadando item objective), de a
+-- taskadban nincs eleg, a bankban viszont van, szolunk: a panelen, az utvonalon es a varosban.
+---------------------------------------------------------------------------
+NS.BankSnapshot = function()
+    local s = NS.CharDB and NS.CharDB().bankSnap
+    return type(s) == "table" and type(s.items) == "table" and s or nil
+end
+
+-- qid -> lista { { id, name, need, have, bank }, ... } (ures, ha nincs ilyen)
+NS.QuestBankItems = function(qid)
+    local out = {}
+    local snap = qid and NS.BankSnapshot()
+    if not snap then return out end
+    local q = NS.GetQuestieQuest and NS.GetQuestieQuest(qid)
+    if not q then return out end
+    local GetCount = NS.SafeItem and NS.SafeItem.GetItemCount or GetItemCount
+    local seen = {}
+    local function check(id, need)
+        id = tonumber(id)
+        if not id or id <= 0 or seen[id] then return end
+        seen[id] = true
+        local bank = tonumber(snap.items[id]) or 0
+        if bank <= 0 then return end
+        local have = GetCount(id) or 0 -- csak a taska (a bank nelkul)
+        if have >= need then return end
+        local name = (NS.SafeItem and NS.SafeItem.GetItemInfo(id)) or ("item " .. id)
+        out[#out + 1] = { id = id, name = name, need = need, have = have, bank = bank }
+    end
+    if tonumber(q.sourceItemId) and q.sourceItemId > 0 then check(q.sourceItemId, 1) end
+    for _, id in pairs(q.requiredSourceItems or {}) do check(id, 1) end
+    for _, o in pairs(q.Objectives or {}) do
+        if type(o) == "table" and o.Type == "item" and o.Id then check(o.Id, tonumber(o.Needed) or 1) end
+    end
+    return out
+end
+
+-- a quest log osszes questjere: { { id, name, ..., qid, title } } (egy item egyszer)
+NS.BankNeededItems = function()
+    local out, seen = {}, {}
+    if not (NS.BankSnapshot() and NS.NumLogEntries) then return out end
+    for i = 1, NS.NumLogEntries() do
+        local title, isHeader, qid = NS.GetLogEntry(i)
+        if not isHeader and qid and qid > 0 then
+            for _, e in ipairs(NS.QuestBankItems(qid)) do
+                if not seen[e.id] then
+                    seen[e.id] = true
+                    e.qid, e.title = qid, title
+                    out[#out + 1] = e
+                end
+            end
+        end
+    end
+    return out
+end
+
+-- rovid szoveg: "Relic, Letter (+1)"
+NS.BankItemsText = function(list)
+    local names = {}
+    for i, e in ipairs(list) do
+        if i > 2 then names[#names + 1] = ("(+%d)"):format(#list - 2) break end
+        names[#names + 1] = e.name
+    end
+    return table.concat(names, ", ")
+end
+NS.BANK_ICON = "|TInterface\\Minimap\\Tracking\\Banker:12:12|t"
+
 
 -- belso exportok a tobbi core fajlnak
 NS.P.BuildPickups, NS.P.BuildRoute, NS.P.EstimateQuestTime, NS.P.Nearest = BuildPickups, BuildRoute, EstimateQuestTime, Nearest

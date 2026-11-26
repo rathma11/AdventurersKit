@@ -475,6 +475,11 @@ local function FooterText()
     local dist = MarkerDistance()
     local distTxt = dist and ("|cff99ccff%d yd|r"):format(dist) or nil
     local objs = state.objectives or {}
+    -- a questhez kello item a bankban maradt: elobb azt kell kivenni (Planner\Route.lua)
+    local bankItems = NS.QuestBankItems and state.questId and NS.QuestBankItems(state.questId)
+    if bankItems and #bankItems > 0 then
+        return NS.BANK_ICON .. " |cffff9933" .. (L["Get %s from the bank first"]):format(NS.BankItemsText(bankItems)) .. "|r"
+    end
     if state.escort and not state.isComplete and NS.Escort then
         local t = NS.Escort.FooterText()
         if t then return t .. (distTxt and (" - " .. distTxt) or "") end
@@ -924,6 +929,7 @@ local function Panel_Update()
         if panel.extraMore then panel.extraMore:Hide() end
         if panel.hsRow then panel.hsRow:Hide() end
         if panel.escortRow then panel.escortRow:Hide() end
+        if panel.bankRow then panel.bankRow:Hide() end
         clearBtn:Hide() -- (az OnHide a nyilakat is elrejti: utana mutatjuk)
         mapBtn:Hide()
         prevBtn:Show(); nextBtn:Show()
@@ -989,6 +995,7 @@ local function Panel_Update()
         if panel.extraMore then panel.extraMore:Hide() end
         if panel.hsRow then panel.hsRow:Hide() end
         if panel.escortRow then panel.escortRow:Hide() end
+        if panel.bankRow then panel.bankRow:Hide() end
         panel.icon:SetTexture("Interface\\Icons\\" .. NS.MacroIconName("idle"))
         if prepMode then
             if NS.HideSuggestions then NS.HideSuggestions() end
@@ -1013,6 +1020,9 @@ local function Panel_Update()
     local step = rh + 1 -- objective / kozeli quest sor
     -- Escort quest: kit kisersz, hova, eletero (Core\Escort.lua)
     local escTxt = state.escort and not state.isComplete and NS.Escort and NS.Escort.RowText()
+    -- Kello item a bankban (Planner\Route.lua): egy sor az objective-ek alatt
+    local bankItems = NS.QuestBankItems and NS.QuestBankItems(state.questId) or {}
+    local bankTxt = #bankItems > 0 and (NS.BANK_ICON .. " |cffff9933" .. (L["Item in the bank: %s"]):format(NS.BankItemsText(bankItems)) .. "|r") or nil
     -- Hearthstone tipp: hany kesz quest adhato le ott, ahova a HS visz
     -- (leadas modban mar 1-tol, kulonben 2-tol mutatjuk)
     local hsList, hsName, hsCd
@@ -1036,7 +1046,8 @@ local function Panel_Update()
     --   - az objective-ek a tobbit; ha igy sem fernek ki, gorgethetok (legalabb 3 latszik,
     --     ehhez kell a hely eloszor az utvonaltol, aztan a kozeli questektol vesszuk el)
     --   - az utvonal legfeljebb 3 sor (a tobbi gorgetheto); ami marad, a kozeli questeke
-    local avail = QuestH() - (8 + rh + 12) - (-y) - (escTxt and (rh + 3) or 0) - (hsShow and (rh + 5) or 0)
+    local avail = QuestH() - (8 + rh + 12) - (-y) - (escTxt and (rh + 3) or 0) - (bankTxt and (rh + 3) or 0)
+        - (hsShow and (rh + 5) or 0)
         - (nE > 0 and 19 or 0) - (routeN > 0 and 19 or 0)
     local nbRows, rRows = math.min(nE, 3), math.min(routeN, 3)
     local oRows = #objs
@@ -1131,6 +1142,38 @@ local function Panel_Update()
         y = y - rh - 1
     elseif panel.escortRow then
         panel.escortRow:Hide()
+    end
+    if bankTxt then
+        local r = panel.bankRow
+        if not r then
+            r = CreateFrame("Button", nil, panel)
+            r:SetSize(PANEL_W - 24, 16)
+            r.text = r:CreateFontString(nil, "OVERLAY", "QuestFocusFontSmall")
+            r.text:SetAllPoints()
+            r.text:SetJustifyH("LEFT")
+            r.text:SetWordWrap(false)
+            r:SetScript("OnEnter", function(self)
+                local Tip = NS.Style.Tip
+                local tt = Tip.Begin(self, "ANCHOR_LEFT", L["Quest item in the bank"])
+                for _, e in ipairs(self.items or {}) do
+                    Tip.Row(tt, e.name, (L["%d in the bank, %d in your bags"]):format(e.bank, e.have), Tip.WARN)
+                end
+                Tip.Text(tt, L["This quest needs it on you. Take it out at a banker (city list: Directions > Bank)."])
+                tt:Show()
+            end)
+            r:SetScript("OnLeave", function() GameTooltip:Hide() end)
+            panel.bankRow = r
+        end
+        r.items = bankItems
+        r:SetSize(w, rh)
+        r.text:SetText(bankTxt)
+        y = y - 2
+        r:ClearAllPoints()
+        r:SetPoint("TOPLEFT", panel, "TOPLEFT", 12, y)
+        r:Show()
+        y = y - rh - 1
+    elseif panel.bankRow then
+        panel.bankRow:Hide()
     end
     -- Also nearby: nbRows sor; ha nem fer ki mind, az utolso helyen "+N tovabbi" sor
     -- (a macro mindet targeteli). Egy quest sorainal a kozos elotag lemarad.
