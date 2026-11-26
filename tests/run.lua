@@ -1719,6 +1719,11 @@ test("style helpers (NS.Style, DESIGN.md)", function()
     -- text buttons: Blizzard UIPanelButtonTemplate, standard heights, compact fonts, fit + icon
     local n = S.Button(f, "Start new", 120)
     eq(n.__template, "UIPanelButtonTemplate", "S.Button uses the Blizzard template")
+    -- 1.16 client: three-slice template without NormalTexture must still count as the Blizzard button
+    check(n:GetNormalTexture() == nil and n.Left and n.Middle and n.Right, "stub template is three-slice")
+    eq(n.blizz, true, "three-slice template accepted (no flat fallback)")
+    eq(S.HasBlizzButton(), true, "template detected once, not cached as missing")
+    eq(n.text, n.Text, "label is the template's own Text")
     eq(n:GetHeight(), S.BTN_H, "normal height 22")
     check(n.text, "label FontString in b.text")
     local c = S.Button(f, "From bank", 66, S.BTN_H_SMALL)

@@ -163,7 +163,13 @@ local blizzOK -- nil: meg nem probaltuk; false: a sablon nincs meg
 local function BlizzButton(parent)
     if blizzOK == false then return end
     local ok, b = pcall(CreateFrame, "Button", nil, parent, "UIPanelButtonTemplate")
-    if ok and b and b.GetNormalTexture and b:GetNormalTexture() then
+    -- a mai kliensben (1.16 / modern classic) a sablon harom reszes (Left / Middle / Right atlas)
+    -- es nincs NormalTexture-je; a regiben NormalTexture van. Barmelyik + felirat = van sablon.
+    -- Sablon nelkul a sima gombnak se felirata, se Left / Middle / Right resze nincs.
+    local tex = ok and b and (b.Left or b.Middle or b.Right
+        or (b.GetNormalTexture and b:GetNormalTexture()))
+    local label = ok and b and (b.Text or (b.GetFontString and b:GetFontString()))
+    if tex or label then
         blizzOK = true
         return b
     end
@@ -186,7 +192,7 @@ function S.Button(parent, text, w, h, opts)
         end
         b:SetSize(w or 100, h)
         b:SetText(text or "")
-        b.text = b:GetFontString()
+        b.text = b:GetFontString() or b.Text
     else
         b = S.FlatButton(parent, text, w, h)
         if not small then b.text:SetFontObject("GameFontNormal") end

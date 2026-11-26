@@ -150,13 +150,11 @@ function Obj:SetID(id) self.__id = id; return self end
 function Obj:SetText(t) self.__text = t; if self.__fs then self.__fs.__text = t end; return self end
 -- button textures: a template button (UIPanelButtonTemplate) has its normal texture from the template
 function Obj:SetNormalTexture(t) self.__normalTex = t; return self end
-function Obj:GetNormalTexture()
-    if self.__normalTex then return self.__normalTex end
-    if type(self.__template) == "string" and self.__template:find("Button") then return NewObj("Texture", nil, self) end
-end
--- a Button's own label (UIPanelButtonTemplate): follows SetText like in the game
+-- like the 1.16 client: UIPanelButtonTemplate is three-slice (Left / Middle / Right), no NormalTexture
+function Obj:GetNormalTexture() return self.__normalTex end
+-- a Button's own label: follows SetText like in the game; a plain button has none until SetText
 function Obj:GetFontString()
-    if not self.__fs then self.__fs = NewObj("FontString", nil, self); self.__fs.__text = self.__text end
+    if not self.__fs and self.__text ~= nil then self.__fs = NewObj("FontString", nil, self); self.__fs.__text = self.__text end
     return self.__fs
 end
 function Obj:SetFormattedText(fmt, ...) self.__text = fmt:format(...); return self end
@@ -249,6 +247,12 @@ def("CreateFrame", function(kind, name, parent, template)
     W.frames[#W.frames + 1] = f
     if name then rawset(G, name, f) end
     if kind == "GameTooltip" then f.__lines = {} end
+    if template == "UIPanelButtonTemplate" then
+        -- three-slice atlas textures and its own label, but no NormalTexture (1.16 client)
+        f.Left, f.Middle, f.Right = NewObj("Texture", nil, f), NewObj("Texture", nil, f), NewObj("Texture", nil, f)
+        f.Text = NewObj("FontString", nil, f)
+        f.__fs = f.Text
+    end
     return f
 end)
 
