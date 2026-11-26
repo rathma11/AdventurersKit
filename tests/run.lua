@@ -2461,6 +2461,83 @@ test("item price: Auctionator, fallbacks, cache", function()
     NS.ItemPriceFlush()
 end)
 
+-- Bags module: quest items to the bank / back, only while the bank is open, one slot per step
+test("bags: quest items to bank / from bank", function()
+    local merchantShown = _G.MerchantFrame.__shown
+    _G.MerchantFrame.__shown = false
+    W.itemClass = { [9001] = 12, [9003] = 12 } -- 9002: an ordinary item, must never move
+    local function setup(bankSize)
+        W.contents = { [0] = { size = 4, { id = 9001, count = 3 }, { id = 9002, count = 1 }, { id = 9003, count = 2 } },
+            [1] = { size = 0 }, [2] = { size = 0 }, [3] = { size = 0 }, [4] = { size = 0 }, [-1] = { size = bankSize } }
+        for b = 5, 10 do W.contents[b] = { size = 0 } end
+    end
+    local function where(id)
+        for bag, c in pairs(W.contents) do
+            for s = 1, c.size do if c[s] and c[s].id == id then return bag, c[s].count end end
+        end
+    end
+    setup(4)
+    eq(NS.BankDeposit(), false, "bank closed: nothing starts")
+    eq(where(9001), 0, "bank closed: item stays in the bag")
+    W.bankOpen = true
+    W.Fire("BANKFRAME_OPENED")
+    eq(NS.BankDeposit(), true, "bank open: deposit starts")
+    eq(NS.BankDeposit(), false, "a second click while moving does nothing")
+    W.Advance(2, 0.05)
+    eq(NS.BankIsMoving(), false, "deposit finished")
+    eq(where(9001), -1, "quest item 9001 in the main bank")
+    eq(where(9003), -1, "quest item 9003 in the main bank")
+    eq(where(9002), 0, "ordinary item 9002 stays in the bag")
+    eq(NS.lastBankMove.moved, 5, "moved count (3 + 2)")
+    eq(NS.lastBankMove.left, 0, "nothing left")
+    -- withdraw only the given set
+    eq(NS.BankMoveIds("withdraw", { [9001] = true }), true, "withdraw starts")
+    W.Advance(2, 0.05)
+    eq(where(9001), 0, "9001 back in the bag")
+    eq(where(9003), -1, "9003 (not in the set) stays in the bank")
+    -- bank full: stops cleanly with a summary
+    setup(1)
+    local chatBefore = #W.chat
+    NS.BankDeposit()
+    W.Advance(2, 0.05)
+    eq(where(9001), -1, "full bank: first stack moved")
+    eq(where(9003), 0, "full bank: second stack stays")
+    eq(NS.lastBankMove.moved, 3, "full bank: moved 3")
+    eq(NS.lastBankMove.left, 2, "full bank: 2 left")
+    eq(NS.lastBankMove.reason, "full", "full bank: reason")
+    local said = table.concat(W.chat, "\n", chatBefore + 1)
+    check(contains(said, "2 left") and contains(said, "bank is full"), "one summary line: " .. said)
+    -- a locked slot is waited for, not given up on
+    setup(4)
+    W.lockNext = 2
+    NS.BankDeposit()
+    W.Advance(3, 0.05)
+    eq(NS.lastBankMove.moved, 5, "locked slot: moved after waiting")
+    W.lockNext = nil
+    -- bank closed mid-move
+    setup(4)
+    NS.BankDeposit()
+    W.bankOpen = nil
+    W.Fire("BANKFRAME_CLOSED")
+    eq(NS.BankIsMoving(), false, "closing the bank stops the move")
+    eq(NS.lastBankMove.reason, "closed", "...with reason closed")
+    -- a merchant window open: never use items (that would sell them)
+    W.bankOpen = true
+    W.Fire("BANKFRAME_OPENED")
+    setup(4)
+    _G.MerchantFrame.__shown = true
+    local uses = #W.UseLog
+    NS.BankDeposit()
+    W.Advance(1, 0.05)
+    eq(#W.UseLog, uses, "merchant open: no UseContainerItem")
+    eq(where(9001), 0, "merchant open: item stays")
+    _G.MerchantFrame.__shown = false
+    W.bankOpen = nil
+    W.Fire("BANKFRAME_CLOSED")
+    W.contents, W.itemClass = {}, nil
+    _G.MerchantFrame.__shown = merchantShown
+end)
+
 ---------------------------------------------------------------------------
 -- Report
 ---------------------------------------------------------------------------

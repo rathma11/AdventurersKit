@@ -50,6 +50,44 @@ local function ContainerQuestInfo(bag, slot)
     end
 end
 
+-- zarolt-e a slot (mozgatas / felvetel alatt)
+local function ContainerLocked(bag, slot)
+    if C_Container and C_Container.GetContainerItemInfo then
+        local i = C_Container.GetContainerItemInfo(bag, slot)
+        return i and i.isLocked and true or false
+    elseif GetContainerItemInfo then
+        return select(3, GetContainerItemInfo(bag, slot)) and true or false
+    end
+    return false
+end
+
+-- Nyitott banknal a taska <-> bank kozott mozgat (a jatek valasztja a celslotot)
+local function UseItem(bag, slot)
+    if C_Container and C_Container.UseContainerItem then C_Container.UseContainerItem(bag, slot)
+    elseif UseContainerItem then UseContainerItem(bag, slot) end
+end
+
+local function FreeSlots(bag)
+    local f, bagType
+    if C_Container and C_Container.GetContainerNumFreeSlots then f, bagType = C_Container.GetContainerNumFreeSlots(bag)
+    elseif GetContainerNumFreeSlots then f, bagType = GetContainerNumFreeSlots(bag) end
+    if bagType ~= nil and bagType ~= 0 then return 0 end -- szakmai / lőszer taska: quest item nem fer bele
+    return f or 0
+end
+
+-- Taska: 0..NUM_BAG_SLOTS; bank: fo bank (-1), utana a bank taskak
+local function InvBags()
+    local t = {}
+    for b = 0, (NUM_BAG_SLOTS or 4) do t[#t + 1] = b end
+    return t
+end
+local function BankBags()
+    local t = { BANK_CONTAINER or -1 }
+    local first = (NUM_BAG_SLOTS or 4) + 1
+    for b = first, first + (NUM_BANKBAGSLOTS or 6) - 1 do t[#t + 1] = b end
+    return t
+end
+
 local function PickupItem(bag, slot)
     if C_Container and C_Container.PickupContainerItem then C_Container.PickupContainerItem(bag, slot)
     elseif PickupContainerItem then PickupContainerItem(bag, slot) end
@@ -105,11 +143,23 @@ local function QuestNeeds()
     return needs
 end
 
--- BagBrother cache: a bank tartalma (akkor is, ha nem vagy a banknal)
+local bankOpen = false -- BANKFRAME_OPENED / CLOSED (lent)
+
+-- BagBrother cache: a bank tartalma (akkor is, ha nem vagy a banknal).
+-- Nyitott banknal a valodi bank tartalmat olvassuk (Bagnon nelkul is mukodik).
 local function BankCounts()
+    local counts = {}
+    if bankOpen then
+        for _, bag in ipairs(BankBags()) do
+            for slot = 1, ContainerSlots(bag) do
+                local id, count = ContainerItem(bag, slot)
+                if id then counts[id] = (counts[id] or 0) + (count or 1) end
+            end
+        end
+        return counts
+    end
     local B = Bags()
     local cache = B and B.player and B.player.cache
-    local counts = {}
     if type(cache) ~= "table" then return counts end
     local lastInv = B.NumBags or NUM_BAG_SLOTS or 4
     for bag, data in pairs(cache) do
@@ -486,6 +536,12 @@ local junkBtn = CreateFrame("Button", nil, list, "UIPanelButtonTemplate")
 junkBtn:SetSize(240, 20)
 junkBtn:Hide()
 
+-- Bank gombok (To bank / From bank): csak nyitott banknal aktivak (lent: BankMove)
+local toBankBtn = NS.Style.FlatButton(list, L["To bank"], 117, 20)
+local fromBankBtn = NS.Style.FlatButton(list, L["From bank"], 117, 20)
+toBankBtn:Hide()
+fromBankBtn:Hide()
+
 local function GetRow(i)
     local r = list.rows[i]
     if r then return r end
@@ -623,6 +679,8 @@ RefreshBagList = function()
         collapseBtn:SetPoint("RIGHT", -4, 0)
         scroll:Hide()
         junkBtn:Hide()
+        toBankBtn:Hide()
+        fromBankBtn:Hide()
         list:Show()
         return
     end
@@ -669,6 +727,15 @@ RefreshBagList = function()
     else
         junkBtn:Hide()
     end
+    -- bank gombok a junk gomb folott (mindig latszanak; zart banknal halvanyak, a tooltip megmondja, miert)
+    toBankBtn:ClearAllPoints()
+    toBankBtn:SetPoint("BOTTOMLEFT", list, "BOTTOMLEFT", 10, 8 + junkH)
+    fromBankBtn:ClearAllPoints()
+    fromBankBtn:SetPoint("LEFT", toBankBtn, "RIGHT", 6, 0)
+    toBankBtn:Show()
+    fromBankBtn:Show()
+    if NS.UpdateBankButtons then NS.UpdateBankButtons() end
+    junkH = junkH + 26
 
     -- A lista nem lehet magasabb a taskanal; ha tobb a sor, gorgetheto
     local maxH = math.max(120, anchorFrame:GetHeight() or 400)
@@ -735,6 +802,190 @@ local function DiscardLeftovers()
 end
 NS.DiscardLeftovers = DiscardLeftovers
 junkBtn:SetScript("OnClick", DiscardLeftovers)
+
+---------------------------------------------------------------------------
+-- Quest itemek a bankba / a bankbol (nyitott banknal)
+--  - To bank: a listan lathato quest itemek (scan.items) a taskabol a bankba
+--    (a jatek elobb a fo bankot tolti, utana a bank taskakat).
+--  - From bank: az aktualis questekhez kello itemek (QuestNeeds) a bankbol a taskaba.
+-- Egyszerre egy slot, ~0.15 mp-enkent: a kovetkezo lepesben ellenorizzuk, hogy tenyleg
+-- elment-e (kulonben zarolt / tele a cel). Masra (nem quest item) nem nyulunk.
+---------------------------------------------------------------------------
+local STEP = 0.15
+local mover -- { dir, queue, moved, cur }
+local moverFrame = CreateFrame("Frame")
+moverFrame:Hide()
+
+-- Fer-e meg ilyen item a celba: szabad altalanos slot, vagy nem teli stack ugyanebbol
+local function RoomFor(id, bags)
+    for _, bag in ipairs(bags) do
+        if FreeSlots(bag) > 0 then return true end
+    end
+    local max = select(8, GetItemInfo(id)) or 1
+    if max > 1 then
+        for _, bag in ipairs(bags) do
+            for slot = 1, ContainerSlots(bag) do
+                local sid, count = ContainerItem(bag, slot)
+                if sid == id and (count or 1) < max then return true end
+            end
+        end
+    end
+    return false
+end
+
+local function FinishMove(reason)
+    local m = mover
+    if not m then return end
+    mover = nil
+    moverFrame:Hide()
+    local left = 0
+    if m.cur then left = left + (m.cur.count or 1) end
+    for _, e in ipairs(m.queue) do left = left + (e.count or 1) end
+    local where = m.dir == "deposit" and L["to the bank"] or L["to your bags"]
+    local msg = (L["Moved %d quest item(s) %s."]):format(m.moved, where)
+    if left > 0 then
+        local why = reason == "closed" and L["the bank was closed"]
+            or (m.dir == "deposit" and L["the bank is full"] or L["your bags are full"])
+        msg = msg .. " " .. (L["%d left: %s."]):format(left, why)
+    end
+    NS.Loud(Print, msg)
+    m.result = { moved = m.moved, left = left, reason = reason }
+    NS.lastBankMove = m.result
+    if NS.UpdateBankButtons then NS.UpdateBankButtons() end
+end
+
+local function MoveStep()
+    local m = mover
+    if not m then return end
+    if not bankOpen then FinishMove("closed") return end
+    -- biztonsag: nyitott arusnal / postanal / trade-nel a UseContainerItem eladna / csatolna
+    for _, name in ipairs({ "MerchantFrame", "SendMailFrame", "TradeFrame" }) do
+        local f = _G[name]
+        if f and f.IsVisible and f:IsVisible() then FinishMove("closed") return end
+    end
+    local c = m.cur
+    if c then
+        -- az elozo mozgatas eredmenye (elobb a zar, utana a tartalom)
+        local locked = ContainerLocked(c.bag, c.slot)
+        local id, count = ContainerItem(c.bag, c.slot)
+        local now = (id == c.id) and (count or 1) or 0
+        if now < c.count then
+            m.moved = m.moved + (c.count - now)
+            m.cur = nil
+            -- csak egy resze ment at (teli stackekre): a maradekot ujra probaljuk
+            if now > 0 then table.insert(m.queue, 1, { bag = c.bag, slot = c.slot, id = c.id, count = now }) end
+        elseif locked and c.tries < 12 then
+            c.tries = c.tries + 1 -- meg mozog: varunk (max ~2 mp)
+            return
+        else
+            FinishMove("full") -- nem ment at: a cel tele
+            return
+        end
+    end
+    while #m.queue > 0 do
+        local e = table.remove(m.queue, 1)
+        local id, count = ContainerItem(e.bag, e.slot)
+        if id == e.id and not ContainerLocked(e.bag, e.slot) then
+            e.count = count or 1
+            if not RoomFor(e.id, m.dir == "deposit" and BankBags() or InvBags()) then
+                table.insert(m.queue, 1, e)
+                FinishMove("full")
+                return
+            end
+            e.tries = 0
+            m.cur = e
+            UseItem(e.bag, e.slot)
+            return
+        end
+        -- kozben elmozdult / mas van ott: kihagyjuk
+    end
+    FinishMove("done")
+end
+
+local moveElapsed = 0
+moverFrame:SetScript("OnUpdate", function(_, dt)
+    moveElapsed = moveElapsed + dt
+    if moveElapsed < STEP then return end
+    moveElapsed = 0
+    MoveStep()
+end)
+
+-- dir: "deposit" (taska -> bank) / "withdraw" (bank -> taska); ids: { [itemId] = true }
+local function BankMove(dir, ids)
+    if mover then return false end
+    if not bankOpen then NS.Loud(Print, L["Open your bank first."]) return false end
+    local queue = {}
+    for _, bag in ipairs(dir == "deposit" and InvBags() or BankBags()) do
+        for slot = 1, ContainerSlots(bag) do
+            local id, count = ContainerItem(bag, slot)
+            if id and ids[id] then queue[#queue + 1] = { bag = bag, slot = slot, id = id, count = count or 1 } end
+        end
+    end
+    if #queue == 0 then
+        NS.Loud(Print, dir == "deposit" and L["No quest items in your bags to put in the bank."]
+            or L["No quest items for your current quests in the bank."])
+        NS.lastBankMove = { moved = 0, left = 0, reason = "empty" }
+        return false
+    end
+    mover = { dir = dir, queue = queue, moved = 0 }
+    moveElapsed = STEP -- az elso lepes azonnal (a kovetkezo frame-ben)
+    moverFrame:Show()
+    if NS.UpdateBankButtons then NS.UpdateBankButtons() end
+    return true
+end
+
+-- a listan lathato quest itemek
+local function DepositIds()
+    Scan()
+    local ids = {}
+    for _, e in ipairs(scan.items) do ids[e.id] = true end
+    return ids
+end
+
+-- az aktualis questekhez kello itemek
+local function WithdrawIds()
+    local ids = {}
+    for id in pairs(QuestNeeds()) do ids[id] = true end
+    return ids
+end
+
+NS.BankDeposit = function() return BankMove("deposit", DepositIds()) end
+NS.BankWithdraw = function() return BankMove("withdraw", WithdrawIds()) end
+NS.BankMoveIds = BankMove -- tesztekhez
+NS.BankMoveStep = MoveStep -- tesztekhez
+NS.BankIsMoving = function() return mover ~= nil end
+
+NS.UpdateBankButtons = function()
+    local on = bankOpen and not mover
+    for _, b in ipairs({ toBankBtn, fromBankBtn }) do
+        if on then b:Enable() else b:Disable() end
+        b.text:SetFontObject(on and "GameFontNormalSmall" or "GameFontDisableSmall")
+        b.hl:SetShown(on)
+    end
+end
+
+local function BankTip(self, title, desc)
+    local Tip = NS.Style.Tip
+    local tt = Tip.Begin(self, "ANCHOR_RIGHT", title)
+    Tip.Text(tt, desc)
+    if mover then
+        Tip.Text(tt, L["Moving items..."], Tip.WARN)
+    elseif not bankOpen then
+        Tip.Text(tt, L["Only while your bank is open: talk to a banker."], Tip.WARN)
+    end
+    tt:Show()
+end
+toBankBtn:SetScript("OnClick", function() NS.BankDeposit() end)
+toBankBtn:SetScript("OnEnter", function(self)
+    BankTip(self, L["To bank"], L["Puts the quest items listed here from your bags into the bank (main bank first, then bank bags)."])
+end)
+toBankBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+fromBankBtn:SetScript("OnClick", function() NS.BankWithdraw() end)
+fromBankBtn:SetScript("OnEnter", function(self)
+    BankTip(self, L["From bank"], L["Takes the items your current quests need out of the bank (main bank and bank bags) into your bags."])
+end)
+fromBankBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+NS.UpdateBankButtons()
 
 ---------------------------------------------------------------------------
 -- Hasznalhato quest item a panel objective soraban (a sor jobb szelen egy kis gomb):
@@ -957,8 +1208,17 @@ else
 end
 ev:RegisterEvent("PLAYER_REGEN_ENABLED")
 ev:RegisterEvent("UPDATE_BINDINGS")
+ev:RegisterEvent("BANKFRAME_OPENED")
+ev:RegisterEvent("BANKFRAME_CLOSED")
 local pending
 ev:SetScript("OnEvent", function(_, event)
+    if event == "BANKFRAME_OPENED" or event == "BANKFRAME_CLOSED" then
+        bankOpen = event == "BANKFRAME_OPENED"
+        if not bankOpen and mover then FinishMove("closed") end
+        NS.UpdateBankButtons()
+        RefreshBagList() -- a bank tartalma most elo (vagy ujra a cache)
+        return
+    end
     if event == "PLAYER_LOGIN" then
         HookBags()
         C_Timer.After(3, function() RefreshBagList(); UpdateUseButton() end)

@@ -250,6 +250,8 @@ for _, n in ipairs({ "UIParent", "WorldFrame", "Minimap", "GameTooltip", "ItemRe
 end
 G.WorldMapFrame.__shown = false
 G.QuestLogFrame.__shown = false
+def("SendMailFrame", NewObj("Frame", "SendMailFrame")); G.SendMailFrame.__shown = false
+def("TradeFrame", NewObj("Frame", "TradeFrame")); G.TradeFrame.__shown = false
 def("DEFAULT_CHAT_FRAME", NewObj("Frame", "DEFAULT_CHAT_FRAME"))
 function G.DEFAULT_CHAT_FRAME:AddMessage(msg) W.chat[#W.chat + 1] = tostring(msg) end
 
@@ -353,6 +355,8 @@ def("SOUNDKIT", { RAID_WARNING = 8959, IG_QUEST_LIST_OPEN = 875, IG_MAINMENU_OPT
 def("Enum", { UIMapType = { Cosmic = 0, World = 1, Continent = 2, Zone = 3, Dungeon = 4 },
     ItemClass = { Consumable = 0, Weapon = 2, Armor = 4, Questitem = 12 } })
 def("NUM_BAG_SLOTS", 4)
+def("NUM_BANKBAGSLOTS", 6)
+def("BANK_CONTAINER", -1)
 def("MAX_ACCOUNT_MACROS", 120)
 def("SlashCmdList", {})
 def("StaticPopupDialogs", {})
@@ -569,14 +573,80 @@ end)
 
 -- Bags / items / gear
 local function bagInfo(bag) return W.bags[bag] end
+-- Item-level containers (optional): W.contents[bag] = { size = n, [slot] = { id, count, locked } }.
+-- A bag listed there wins over W.bags. Bank: -1 (main) and NUM_BAG_SLOTS+1.. (bank bags).
+-- With W.bankOpen, UseContainerItem moves the stack between bags and bank (stacks first, then
+-- the first free slot; W.maxStack[id] or 20 per stack); W.lockNext = n: the next n moves stay locked (in flight) for 4 reads of the slot, then land.
+W.contents, W.maxStack = {}, {}
+local function slotsOf(bag) local c = W.contents[bag]; if c then return c.size end local b = bagInfo(bag); return b and b[1] or 0 end
+local function freeOf(bag)
+    local c = W.contents[bag]
+    if not c then local b = bagInfo(bag); return b and b[2] or 0 end
+    local n = 0
+    for s = 1, c.size do if not c[s] then n = n + 1 end end
+    return n
+end
+local function itemAt(bag, slot) local c = W.contents[bag]; return c and c[slot] end
+local function moveStack(fromBag, fromSlot, targets)
+    local it = itemAt(fromBag, fromSlot)
+    if not it then return end
+    if W.lockNext and W.lockNext > 0 and not it.inFlight then
+        W.lockNext = W.lockNext - 1
+        it.locked, it.inFlight, it.reads = true, targets, 4
+        return
+    end
+    it.locked, it.inFlight = nil, nil
+    local max = W.maxStack[it.id] or 20
+    for _, bag in ipairs(targets) do
+        local c = W.contents[bag]
+        for s = 1, (c and c.size or 0) do
+            local t = c[s]
+            if t and t.id == it.id and t.count < max and it.count > 0 then
+                local n = math.min(max - t.count, it.count)
+                t.count, it.count = t.count + n, it.count - n
+            end
+        end
+    end
+    for _, bag in ipairs(targets) do
+        local c = W.contents[bag]
+        for s = 1, (c and c.size or 0) do
+            if not c[s] and it.count > 0 then c[s] = { id = it.id, count = it.count }; it.count = 0 end
+        end
+    end
+    if it.count <= 0 then W.contents[fromBag][fromSlot] = nil end
+end
+W.UseLog = {}
 def("C_Container", {
-    GetContainerNumSlots = function(bag) local b = bagInfo(bag); return b and b[1] or 0 end,
-    GetContainerNumFreeSlots = function(bag) local b = bagInfo(bag); return b and b[2] or 0, 0 end,
-    GetContainerItemID = function() return nil end,
-    GetContainerItemInfo = function() return nil end,
+    GetContainerNumSlots = function(bag) return slotsOf(bag) end,
+    GetContainerNumFreeSlots = function(bag) return freeOf(bag), 0 end,
+    GetContainerItemID = function(bag, slot) local it = itemAt(bag, slot); return it and it.id end,
+    GetContainerItemInfo = function(bag, slot)
+        local it = itemAt(bag, slot)
+        if it and it.inFlight then -- move in flight: lands after a few reads
+            it.reads = it.reads - 1
+            if it.reads <= 0 then moveStack(bag, slot, it.inFlight); it = itemAt(bag, slot) end
+        end
+        if it then return { itemID = it.id, stackCount = it.count, iconFileID = 134400, isLocked = it.locked and true or false,
+            hyperlink = "|cffffffff|Hitem:" .. it.id .. "|h[Item " .. it.id .. "]|h|r" } end
+        return nil
+    end,
     GetContainerItemQuestInfo = function() return { isQuestItem = false } end,
     GetItemCooldown = function() return 0, 0, 1 end,
     PickupContainerItem = function() end,
+    UseContainerItem = function(bag, slot)
+        W.UseLog[#W.UseLog + 1] = { bag, slot }
+        if not W.bankOpen then return end
+        local nb = G.NUM_BAG_SLOTS or 4
+        if bag >= 0 and bag <= nb then
+            local t = { -1 }
+            for b = nb + 1, nb + (G.NUM_BANKBAGSLOTS or 6) do t[#t + 1] = b end
+            moveStack(bag, slot, t)
+        else
+            local t = {}
+            for b = 0, nb do t[#t + 1] = b end
+            moveStack(bag, slot, t)
+        end
+    end,
 })
 def("GetContainerNumSlots", G.C_Container.GetContainerNumSlots)
 def("GetContainerNumFreeSlots", G.C_Container.GetContainerNumFreeSlots)
@@ -599,7 +669,8 @@ def("C_Item", {
         end
         return "Item " .. tostring(id), nil, 1, 1, 1, "Consumable", "Food & Drink", 20, "", 134400
     end,
-    GetItemInfoInstant = function(id) return id, "Consumable", "Food & Drink", "", 134400, 0, 5 end,
+    -- W.itemClass[id] = classID (12 = quest item) overrides the 6th return
+    GetItemInfoInstant = function(id) return id, "Consumable", "Food & Drink", "", 134400, W.itemClass and W.itemClass[id] or 0, 5 end,
     GetItemIconByID = function() return 134400 end,
     GetItemSpell = function() return nil end,
 })
