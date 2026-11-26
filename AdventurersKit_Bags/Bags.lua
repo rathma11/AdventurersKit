@@ -273,6 +273,16 @@ local function Scan()
             end
         end
     end
+    -- nyitott banknal a bankban levo tobbi quest item is (pipalhato, kiveheto), questtol fuggetlenul
+    if bankOpen then
+        local listed = {}
+        for _, e in ipairs(bankOnly) do listed[e.id] = true end
+        for id, count in pairs(bank) do
+            if not seen[id] and not listed[id] and select(6, GetItemInfoInstant(id)) == QUEST_CLASS then
+                bankOnly[#bankOnly + 1] = { id = id, count = count, kind = "bank", icon = select(5, GetItemInfoInstant(id)) }
+            end
+        end
+    end
     local function rank(e) return e.kind == "need" and 1 or e.kind == "done" and 2 or e.kind == "starts" and 3 or 4 end
     table.sort(items, function(a, b)
         if rank(a) ~= rank(b) then return rank(a) < rank(b) end
@@ -523,6 +533,7 @@ NS.BagFocus = function(itemId)
         focusTicker:Hide()
     end
     UpdateAllBagFrames()
+    if NS.UpdateBagFocusMarks then NS.UpdateBagFocusMarks() end -- kijelolt sor + torles gomb
     return bagFocus ~= nil
 end
 
@@ -555,6 +566,31 @@ list.rows = {}
 list:HookScript("OnHide", function() if NS.BagFocus then NS.BagFocus(nil) end end)
 local RefreshBagList -- lent
 local LayoutSets -- lent (felszereles szettek nyitott banknal)
+
+-- Kiemeles torlese a fejlecben (piros kor): csak amig van kiemelt item
+local clearFocusBtn = NS.Style.ClearButton(list, 14)
+clearFocusBtn:Hide()
+clearFocusBtn:SetScript("OnClick", function() if NS.BagFocus then NS.BagFocus(nil) end end)
+clearFocusBtn:SetScript("OnEnter", function(self)
+    NS.Style.Tip.Simple(self, "ANCHOR_RIGHT", L["Clear the highlight"],
+        L["The bags (and the bank) show every item normally again."])
+end)
+clearFocusBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+-- Bank mozgatas kijelolese (csak nyitott banknal): soronkent pipa + "mind" pipa a fejlecben.
+-- Alapbol minden be van pipalva; amit kiveszel, az a bank bezarasaig marad kiveve
+-- (karakterenkent a memoriaban, nem mentjuk).
+local unchecked = {} -- itemID -> true
+local allBox = CreateFrame("CheckButton", nil, list, "UICheckButtonTemplate")
+allBox:SetSize(20, 20)
+allBox:Hide()
+local UpdateChecks -- lent
+NS.UpdateBagFocusMarks = function()
+    for _, r in ipairs(list.rows) do
+        if r.entry then r.sel:SetShown(r:IsShown() and bagFocus == r.entry.id) end
+    end
+    clearFocusBtn:SetShown(bagFocus ~= nil)
+end
 
 -- Osszecsukas: csak a fejlec latszik
 local collapseBtn = CreateFrame("Button", nil, list)
@@ -596,6 +632,26 @@ local function GetRow(i)
     if r then return r end
     r = CreateFrame("Button", nil, content)
     r:SetSize(218, 30)
+    -- kiemelt (keresett) item sora: halvany arany hatter
+    r.sel = r:CreateTexture(nil, "BACKGROUND", nil, -1)
+    r.sel:SetAllPoints()
+    r.sel:SetColorTexture(1, 0.82, 0, 0.16)
+    r.sel:Hide()
+    -- bank pipa (csak nyitott banknal)
+    r.check = CreateFrame("CheckButton", nil, r, "UICheckButtonTemplate")
+    r.check:SetSize(18, 18)
+    r.check:SetPoint("LEFT", 0, 0)
+    r.check:Hide()
+    r.check:SetScript("OnClick", function(self)
+        local e = self:GetParent().entry
+        if e then unchecked[e.id] = not self:GetChecked() or nil end
+        if UpdateChecks then UpdateChecks() end
+    end)
+    r.check:SetScript("OnEnter", function(self)
+        NS.Style.Tip.Simple(self, "ANCHOR_LEFT", L["Move with To bank / From bank"],
+            L["Ticked items are moved by the To bank / From bank buttons."])
+    end)
+    r.check:SetScript("OnLeave", function() GameTooltip:Hide() end)
     r.icon = r:CreateTexture(nil, "ARTWORK")
     r.icon:SetSize(24, 24)
     r.icon:SetPoint("LEFT", 2, 0)
@@ -642,6 +698,7 @@ local function GetRow(i)
                 Tip.Line(GameTooltip, (L["Value each: %s"]):format(table.concat(parts, ", ")))
             end
         end
+        if bagFocus == e.id then Tip.Text(GameTooltip, L["Highlighted now."], Tip.GOOD) end
         Tip.Hints(GameTooltip, bankOpen and L["Click: highlight it in the bags and the bank; click again: clear"]
             or L["Click: highlight it in the bag; click again: clear"],
             e.needs and L["...and select the quest (AKit marker + macro)"] or nil)
@@ -665,11 +722,11 @@ end
 local function RowText(e)
     local c = COLORS[e.kind] or COLORS.need
     if e.kind == "bank" then
-        local n = e.needs[1]
-        return (L["|cff99ccffIN BANK|r %s"]):format(n.title or "?"), c
+        local n = e.needs and e.needs[1]
+        return (L["|cff99ccffIN BANK|r %s"]):format(n and n.title or L["no active quest"]), c
     end
     if e.needs then
-        local n = e.needs[1]
+        local n = e.needs and e.needs[1]
         local count = n.needed and ("%d/%d"):format(math.min(n.collected or 0, n.needed), n.needed)
         local prog
         if n.use then
@@ -719,6 +776,11 @@ RefreshBagList = function()
     list:ClearAllPoints()
     list.title:ClearAllPoints()
     collapseBtn:ClearAllPoints()
+    clearFocusBtn:ClearAllPoints()
+    clearFocusBtn:SetPoint("RIGHT", collapseBtn, "LEFT", -4, 0)
+    clearFocusBtn:SetShown(bagFocus ~= nil)
+    allBox:ClearAllPoints()
+    allBox:Hide()
 
     if QuestFocusDB.bagListCollapsed then
         -- Osszecsukva: keskeny ful a taska tetejen (nem log a taska mellett)
@@ -738,7 +800,15 @@ RefreshBagList = function()
     list:SetPoint("TOPRIGHT", anchorFrame, "TOPLEFT", -4, 0)
     list:SetWidth(260)
     list.title:SetFontObject("GameFontNormal")
-    list.title:SetPoint("TOPLEFT", 10, -8)
+    -- nyitott banknal a "mind" pipa a cim elott
+    local checks = bankOpen and #rows > 0
+    if checks then
+        allBox:SetPoint("TOPLEFT", 6, -4)
+        allBox:Show()
+        list.title:SetPoint("TOPLEFT", 28, -8)
+    else
+        list.title:SetPoint("TOPLEFT", 10, -8)
+    end
     collapseBtn:SetSize(18, 18)
     collapseBtn:SetPoint("TOPRIGHT", -6, -5)
     list:Show()
@@ -756,6 +826,14 @@ RefreshBagList = function()
         local cnt = e.count and e.count > 1 and (" |cffaaaaaax%d|r"):format(e.count) or ""
         local bank = (e.bank and e.kind ~= "bank") and (L[" |cff99ccff+%d bank|r"]):format(e.bank) or ""
         r.name:SetText(name .. cnt .. bank)
+        r.sel:SetShown(bagFocus == e.id)
+        -- bank pipa: a sor elejen, az ikon jobbra csuszik
+        r.check:SetShown(checks)
+        r.check:SetChecked(not unchecked[e.id])
+        r.icon:ClearAllPoints()
+        r.icon:SetPoint("LEFT", checks and 20 or 2, 0)
+        r.name:SetWidth(checks and 168 or 186)
+        r.sub:SetWidth(checks and 168 or 186)
         local text, col = RowText(e)
         r.sub:SetText(text)
         r.sub:SetTextColor(col[1], col[2], col[3])
@@ -765,6 +843,7 @@ RefreshBagList = function()
         y = y - 32
     end
     for i = #rows + 1, #list.rows do list.rows[i]:Hide() end
+    if UpdateChecks then UpdateChecks() end -- "mind" pipa + a bank gombok allapota
     if LayoutSets then y = LayoutSets(y) end
     local contentH = -y
     content:SetHeight(math.max(contentH, 1))
@@ -1023,19 +1102,82 @@ local function BankMove(dir, ids, opts)
 end
 
 -- a listan lathato quest itemek
-local function DepositIds()
-    Scan()
-    local ids = {}
-    for _, e in ipairs(scan.items) do ids[e.id] = true end
-    return ids
+-- A listan latszo sorok (taska + csak a bankban levo quest itemek)
+local function ListedRows()
+    local t = {}
+    for _, e in ipairs(scan.items) do t[#t + 1] = e end
+    for _, e in ipairs(scan.bankOnly) do t[#t + 1] = e end
+    return t
 end
 
--- az aktualis questekhez kello itemek
-local function WithdrawIds()
-    local ids = {}
-    for id in pairs(QuestNeeds()) do ids[id] = true end
-    return ids
+-- A bepipalt sorok itemjei, amik az adott iranyba mozdulnak: deposit = ami a taskaban van,
+-- withdraw = ami a bankban van. Visszaad: ids, darabszam (a tooltipnek / a gomb tiltasanak).
+local function CheckedIds(dir)
+    local ids, n = {}, 0
+    for _, e in ipairs(ListedRows()) do
+        if not unchecked[e.id] then
+            if dir == "deposit" and e.kind ~= "bank" then
+                ids[e.id] = true
+                n = n + (e.count or 1)
+            elseif dir == "withdraw" then
+                local inBank = e.kind == "bank" and e.count or e.bank
+                if (inBank or 0) > 0 then ids[e.id] = true; n = n + inBank end
+            end
+        end
+    end
+    return ids, n
 end
+NS.BankCheckedCount = function(dir) return select(2, CheckedIds(dir)) end -- tesztekhez
+
+local function DepositIds()
+    Scan()
+    return (CheckedIds("deposit"))
+end
+
+-- a bepipalt sorok bankban levo itemjei
+local function WithdrawIds()
+    Scan()
+    return (CheckedIds("withdraw"))
+end
+
+-- "mind" pipa: be, ha minden sor be van pipalva; ki, ha egy sem (felig: halvanyan be)
+UpdateChecks = function()
+    local total, on = 0, 0
+    for _, e in ipairs(ListedRows()) do
+        total = total + 1
+        if not unchecked[e.id] then on = on + 1 end
+    end
+    allBox:SetChecked(total > 0 and on > 0)
+    allBox:SetAlpha((on > 0 and on < total) and 0.5 or 1)
+    if NS.UpdateBankButtons then NS.UpdateBankButtons() end
+end
+allBox:SetScript("OnClick", function()
+    local all = true
+    for _, e in ipairs(ListedRows()) do if unchecked[e.id] then all = false end end
+    if all then
+        for _, e in ipairs(ListedRows()) do unchecked[e.id] = true end
+    else
+        wipe(unchecked)
+    end
+    for _, r in ipairs(list.rows) do
+        if r:IsShown() and r.entry then r.check:SetChecked(not unchecked[r.entry.id]) end
+    end
+    UpdateChecks()
+end)
+allBox:SetScript("OnEnter", function(self)
+    NS.Style.Tip.Simple(self, "ANCHOR_RIGHT", L["Select all / none"],
+        L["Ticks or unticks every quest item for the To bank / From bank buttons."])
+end)
+allBox:SetScript("OnLeave", function() GameTooltip:Hide() end)
+NS.BagSetChecked = function(id, on) -- tesztekhez: egy sor pipaja
+    unchecked[id] = not on or nil
+    for _, r in ipairs(list.rows) do
+        if r:IsShown() and r.entry and r.entry.id == id then r.check:SetChecked(on and true or false) end
+    end
+    UpdateChecks()
+end
+NS.BagAllBox = allBox -- tesztekhez
+NS.BagBankButtons = { toBankBtn, fromBankBtn, clear = clearFocusBtn } -- tesztekhez
 
 NS.BankDeposit = function() return BankMove("deposit", DepositIds()) end
 NS.BankWithdraw = function() return BankMove("withdraw", WithdrawIds()) end
@@ -1211,14 +1353,26 @@ NS.UpdateBankButtons = function()
     local btns = { toBankBtn, fromBankBtn }
     for _, r in ipairs(setRows) do btns[#btns + 1] = r.to; btns[#btns + 1] = r.from end
     for _, b in ipairs(btns) do
-        if on then b:Enable() else b:Disable() end -- a szurke kinezetet a gomb maga intezi (NS.Style.Button)
+        -- a lista gombjai csak akkor aktivak, ha van mit mozgatni a bepipaltak kozul
+        local ok = on
+        if b == toBankBtn then ok = on and NS.BankCheckedCount("deposit") > 0
+        elseif b == fromBankBtn then ok = on and NS.BankCheckedCount("withdraw") > 0 end
+        if ok then b:Enable() else b:Disable() end -- a szurke kinezetet a gomb maga intezi (NS.Style.Button)
     end
 end
 
-local function BankTip(self, title, desc)
+local function BankTip(self, title, desc, dir)
     local Tip = NS.Style.Tip
     local tt = Tip.Begin(self, "ANCHOR_RIGHT", title)
     Tip.Text(tt, desc)
+    if dir and bankOpen and not mover then
+        local n = NS.BankCheckedCount(dir)
+        if n > 0 then
+            Tip.Row(tt, L["Will move"], n)
+        else
+            Tip.Text(tt, dir == "deposit" and L["Nothing ticked in your bags."] or L["Nothing ticked in the bank."], Tip.WARN)
+        end
+    end
     if mover then
         Tip.Text(tt, L["Moving items..."], Tip.WARN)
     elseif not bankOpen then
@@ -1228,12 +1382,12 @@ local function BankTip(self, title, desc)
 end
 toBankBtn:SetScript("OnClick", function() NS.BankDeposit() end)
 toBankBtn:SetScript("OnEnter", function(self)
-    BankTip(self, L["To bank"], L["Puts the quest items listed here from your bags into the bank (main bank first, then bank bags)."])
+    BankTip(self, L["To bank"], L["Puts the ticked quest items from your bags into the bank (main bank first, then bank bags)."], "deposit")
 end)
 toBankBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
 fromBankBtn:SetScript("OnClick", function() NS.BankWithdraw() end)
 fromBankBtn:SetScript("OnEnter", function(self)
-    BankTip(self, L["From bank"], L["Takes the items your current quests need out of the bank (main bank and bank bags) into your bags."])
+    BankTip(self, L["From bank"], L["Takes the ticked quest items out of the bank (main bank and bank bags) into your bags."], "withdraw")
 end)
 fromBankBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
 NS.UpdateBankButtons()
@@ -1468,6 +1622,10 @@ ev:SetScript("OnEvent", function(_, event)
     if event == "BANKFRAME_OPENED" or event == "BANKFRAME_CLOSED" then
         bankOpen = event == "BANKFRAME_OPENED"
         if not bankOpen and mover then FinishMove("closed") end
+        if not bankOpen then
+            wipe(unchecked) -- a pipak a bank bezarasaig elnek
+            if NS.BagFocus then NS.BagFocus(nil) end -- a bank bezarasakor a kiemeles is megszunik
+        end
         NS.UpdateBankButtons()
         RefreshBagList() -- a bank tartalma most elo (vagy ujra a cache)
         SaveBankSnapshot()

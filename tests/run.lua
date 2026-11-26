@@ -2680,6 +2680,100 @@ test("bank snapshot: quest items left in the bank are flagged", function()
     Q.quests[160] = nil
 end)
 
+-- Highlight clearing (row state, header clear button, auto clear) and the bank move checkboxes
+test("bags: highlight clearing and bank checkboxes", function()
+    local list = _G.QuestFocusBagList
+    local merchantShown = _G.MerchantFrame.__shown
+    _G.MerchantFrame.__shown = false
+    QuestFocusDB.bagListCollapsed, QuestFocusDB.noBagList = nil, nil
+    W.itemClass = { [9001] = 12, [9003] = 12 }
+    W.contents = { [0] = { size = 4, { id = 9001, count = 1 }, { id = 9003, count = 2 } }, [1] = { size = 0 },
+        [2] = { size = 0 }, [3] = { size = 0 }, [4] = { size = 0 }, [-1] = { size = 4, { id = 9001, count = 2 } } }
+    for b = 5, 10 do W.contents[b] = { size = 0 } end
+    local B = NS.BagBankButtons
+    local function row(id)
+        for _, r in ipairs(list.rows) do if r:IsShown() and r.entry and r.entry.id == id then return r end end
+    end
+    _G.ContainerFrame1:Hide(); _G.ContainerFrame1:Show()
+    W.Fire("BAG_UPDATE_DELAYED")
+    W.Advance(1)
+    check(row(9001) ~= nil, "row for 9001 listed")
+
+    -- 1. highlight: click selects (row marked, clear button shown), click again clears
+    row(9001):GetScript("OnClick")(row(9001))
+    eq(row(9001).sel:IsShown(), true, "highlighted row is marked")
+    eq(B.clear:IsShown(), true, "header clear button shown while a highlight is active")
+    row(9001):GetScript("OnClick")(row(9001))
+    eq(row(9001).sel:IsShown(), false, "second click clears the mark")
+    eq(B.clear:IsShown(), false, "...and hides the clear button")
+    NS.BagFocus(9001)
+    B.clear:GetScript("OnClick")(B.clear)
+    eq(NS.BagFocus(nil), false, "the clear button removes the highlight")
+    eq(row(9001).sel:IsShown(), false, "...and the row mark")
+    NS.BagFocus(9001)
+    _G.ContainerFrame1:Hide() -- bags closed: the list hides and the highlight goes
+    eq(B.clear:IsShown(), false, "bags closed: highlight cleared")
+    _G.ContainerFrame1:Show()
+    W.Advance(1)
+    eq(row(9001).sel:IsShown(), false, "reopened bags: nothing highlighted")
+
+    -- 2. checkboxes only at the bank; all ticked by default
+    eq(row(9001).check:IsShown(), false, "bank closed: no checkboxes")
+    eq(NS.BagAllBox:IsShown(), false, "bank closed: no select-all box")
+    W.bankOpen = true
+    W.Fire("BANKFRAME_OPENED")
+    eq(row(9001).check:IsShown(), true, "bank open: row checkbox")
+    eq(row(9001).check:GetChecked(), true, "ticked by default")
+    eq(NS.BagAllBox:IsShown(), true, "bank open: select-all box")
+    eq(NS.BagAllBox:GetChecked(), true, "select-all ticked when all are ticked")
+    eq(NS.BankCheckedCount("deposit"), 3, "to bank: 1 + 2 in the bags")
+    eq(NS.BankCheckedCount("withdraw"), 2, "from bank: 2 x 9001 in the bank")
+    NS.BagFocus(9001)
+    W.bankOpen = nil
+    W.Fire("BANKFRAME_CLOSED")
+    eq(B.clear:IsShown(), false, "bank closed: highlight cleared")
+    W.bankOpen = true
+    W.Fire("BANKFRAME_OPENED")
+
+    -- untick 9003: only 9001 moves to the bank
+    row(9003).check:SetChecked(false)
+    row(9003).check:GetScript("OnClick")(row(9003).check)
+    eq(NS.BankCheckedCount("deposit"), 1, "9003 unticked: only 1 to move")
+    eq(NS.BagAllBox:GetAlpha(), 0.5, "select-all half shown when some are ticked")
+    NS.BankDeposit()
+    W.Advance(2, 0.05)
+    eq(W.contents[0][2] and W.contents[0][2].id, 9003, "unticked 9003 stays in the bags")
+    eq(W.contents[0][1], nil, "ticked 9001 moved to the bank")
+    W.Fire("BAG_UPDATE_DELAYED")
+    W.Advance(1)
+
+    -- select-all: not all ticked -> all on; again -> all off (buttons disabled)
+    NS.BagAllBox:GetScript("OnClick")(NS.BagAllBox)
+    eq(NS.BagAllBox:GetChecked(), true, "select-all: all on")
+    eq(row(9003).check:GetChecked(), true, "...row ticked again")
+    NS.BagAllBox:GetScript("OnClick")(NS.BagAllBox)
+    eq(NS.BagAllBox:GetChecked(), false, "select-all: all off")
+    eq(NS.BankCheckedCount("deposit") + NS.BankCheckedCount("withdraw"), 0, "nothing to move")
+    eq(B[1]:IsEnabled(), false, "To bank disabled with nothing ticked")
+    eq(B[2]:IsEnabled(), false, "From bank disabled with nothing ticked")
+    NS.BagSetChecked(9001, true)
+    eq(B[2]:IsEnabled(), true, "From bank enabled again for a ticked bank item")
+
+    -- unticked items are forgotten when the bank closes
+    NS.BagSetChecked(9003, false)
+    W.bankOpen = nil
+    W.Fire("BANKFRAME_CLOSED")
+    W.bankOpen = true
+    W.Fire("BANKFRAME_OPENED")
+    eq(row(9003) and row(9003).check:GetChecked(), true, "reopened bank: all ticked again")
+    W.bankOpen = nil
+    W.Fire("BANKFRAME_CLOSED")
+    W.contents, W.itemClass = {}, nil
+    _G.MerchantFrame.__shown = merchantShown
+    W.Fire("BAG_UPDATE_DELAYED")
+    W.Advance(1)
+end)
+
 -- The bottom To bank / From bank buttons exist only while the bank is open; closed, they leave no gap
 test("bags: bank buttons only at the bank", function()
     local list = _G.QuestFocusBagList

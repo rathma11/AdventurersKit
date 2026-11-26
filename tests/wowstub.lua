@@ -180,7 +180,8 @@ function Obj:GetCenter() return 100 + self.__w / 2, 600 - self.__h / 2 end
 function Obj:GetRect() return 100, 600 - self.__h, self.__w, self.__h end
 function Obj:GetScale() return 1 end
 function Obj:GetEffectiveScale() return 1 end
-function Obj:GetAlpha() return 1 end
+function Obj:GetAlpha() return self.__alpha or 1 end
+function Obj:SetAlpha(a) self.__alpha = a; return self end
 function Obj:GetFrameLevel() return 1 end
 function Obj:GetFrameStrata() return "MEDIUM" end
 function Obj:GetPoint() return "CENTER", nil, "CENTER", 0, 0 end
