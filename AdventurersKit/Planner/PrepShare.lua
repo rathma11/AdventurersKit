@@ -63,10 +63,8 @@ local function Check(i)
 end
 
 local Flat = NS.FlatButton
-local share = Flat and Flat(f, L["Share"], 136, 24)
-local notNow = Flat and Flat(f, L["Not now"], 136, 24)
-if share then share.text:SetFontObject("GameFontNormal") end
-if notNow then notNow.text:SetFontObject("GameFontNormal") end
+local share = Flat and Flat(f, L["Share"], 136)
+local notNow = Flat and Flat(f, L["Not now"], 136)
 
 ---------------------------------------------------------------------------
 -- Quest log

@@ -986,26 +986,16 @@ local function RowTooltip(row)
 end
 
 -- Az AH-n belul az AH sajat kinezete (DESIGN.md): Blizzard ablak keret (ButtonFrameTemplate,
--- portre es gombsav nelkul, mint az Auctionator ablakai) es piros UIPanelButtonTemplate gombok.
--- Ha egy sablon nincs a kliensen: a mi stilusunk (NS.Style) a tartalek.
+-- portre es gombsav nelkul, mint az Auctionator ablakai) es piros UIPanelButtonTemplate gombok
+-- (NS.Style.Button: ha a sablon nincs a kliensen, a mi lapos gombunk a tartalek).
 local function AHButton(parent, text, w, h)
-    local ok, b = pcall(CreateFrame, "Button", nil, parent, "UIPanelButtonTemplate")
-    if not (ok and b) then
-        b = S.FlatButton(parent, text, w, h)
-        return b
-    end
-    b:SetSize(w, h)
-    b:SetText(text)
-    b.blizz = true
-    b.text = b.GetFontString and b:GetFontString() or b.text
-    return b
+    return S.Button(parent, text, w, h)
 end
 A.AHButton = AHButton
 
--- Engedelyezes / tiltas: a Blizzard gomb maga kezeli a szurke kinezetet, a lapos gombnal mi
+-- Engedelyezes / tiltas: a szurke kinezetet a gomb maga intezi (NS.Style.Button)
 local function SetBtnEnabled(b, on)
     if on then b:Enable() else b:Disable() end
-    if not b.blizz and b.text then b.text:SetFontObject(on and "GameFontNormalSmall" or "GameFontDisableSmall") end
 end
 
 local function MakeRow(parent, i)

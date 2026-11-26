@@ -243,8 +243,7 @@ box:SetScript("OnTextChanged", function(self, user)
     end
 end)
 
-local action = CreateFrame("Button", nil, win, "UIPanelButtonTemplate")
-action:SetSize(120, 22)
+local action = NS.Style.Button(win, "", 120)
 action:SetPoint("BOTTOMRIGHT", -14, 12)
 
 StaticPopupDialogs["QUESTFOCUS_IMPORT_RELOAD"] = {

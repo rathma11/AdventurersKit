@@ -130,7 +130,7 @@ end
 
 fl:Header(L["Release notes"])
 Line(L["Every version's changes are on the Release notes tab (or /ak notes)."], 2, 8)
-local btn = S.FlatButton(page, L["Open release notes"], 150, 22)
+local btn = S.Button(page, L["Open release notes"], 150)
 fl:Place(btn, 2, 8)
 btn:SetScript("OnClick", function() if NS.OpenReleaseNotes then NS.OpenReleaseNotes() end end)
 btn:SetScript("OnEnter", function(self)

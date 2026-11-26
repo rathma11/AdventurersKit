@@ -150,12 +150,84 @@ function S.FlatButton(parent, text, w, h)
     return b
 end
 
--- Dialog gomb (valasz egy kerdesre): 24px magas, kozepre igazitott GameFontNormal szoveg.
--- kind "primary": a fo valasz (narancs kitoltes + vilagos narancs szel, feher szoveg);
--- kind "secondary" (alap): lapos gomb, arany szel, vilagos szoveg. Egy sorban egy primary.
+---------------------------------------------------------------------------
+-- Szoveges gomb: a WoW sajat piros-arany gombja (UIPanelButtonTemplate, mint az aukcios haz
+-- Bid / Buyout / Close gombjai). Ha a sablon nincs a kliensen: lapos gomb (S.FlatButton) a tartalek.
+-- Magassag: S.BTN_H (22, normal, GameFontNormal) vagy S.BTN_H_SMALL (18, kompakt, kisebb betu).
+-- opts.icon (+ opts.coords): kis ikon a szoveg elott; opts.fit: a szelesseg a szoveghez igazodik
+-- (b:SetText utan is). Tiltva (b:Disable / b:SetEnabled) szurke: ezt a gomb maga intezi.
+-- b.text: a felirat FontString; b.blizz: igaz, ha Blizzard gomb lett.
+---------------------------------------------------------------------------
+S.BTN_H, S.BTN_H_SMALL = 22, 18
+local blizzOK -- nil: meg nem probaltuk; false: a sablon nincs meg
+local function BlizzButton(parent)
+    if blizzOK == false then return end
+    local ok, b = pcall(CreateFrame, "Button", nil, parent, "UIPanelButtonTemplate")
+    if ok and b and b.GetNormalTexture and b:GetNormalTexture() then
+        blizzOK = true
+        return b
+    end
+    if ok and b and b.Hide then b:Hide() end
+    blizzOK = false
+end
+S.HasBlizzButton = function() return blizzOK end
+
+function S.Button(parent, text, w, h, opts)
+    opts = opts or {}
+    h = h or S.BTN_H
+    local small = opts.small or h < S.BTN_H
+    local b = BlizzButton(parent)
+    if b then
+        b.blizz = true
+        if small then
+            b:SetNormalFontObject("GameFontNormalSmall")
+            b:SetHighlightFontObject("GameFontHighlightSmall")
+            b:SetDisabledFontObject("GameFontDisableSmall")
+        end
+        b:SetSize(w or 100, h)
+        b:SetText(text or "")
+        b.text = b:GetFontString()
+    else
+        b = S.FlatButton(parent, text, w, h)
+        if not small then b.text:SetFontObject("GameFontNormal") end
+        local normal = small and "GameFontNormalSmall" or "GameFontNormal"
+        local disabled = small and "GameFontDisableSmall" or "GameFontDisable"
+        function b:SetText(t) self.text:SetText(t or "") end
+        function b:GetText() return self.text:GetText() end
+        b:HookScript("OnEnable", function(self) self.text:SetFontObject(normal); self.hl:Show() end)
+        b:HookScript("OnDisable", function(self) self.text:SetFontObject(disabled); self.hl:Hide() end)
+    end
+    if opts.icon then
+        local isz = small and 13 or 16
+        b.icon = b:CreateTexture(nil, "ARTWORK")
+        b.icon:SetSize(isz, isz)
+        b.icon:SetPoint("LEFT", 6, 0)
+        b.icon:SetTexture(opts.icon)
+        local c = opts.coords or S.TEXCOORD
+        b.icon:SetTexCoord(c[1], c[2], c[3], c[4])
+        if b.text then
+            b.text:ClearAllPoints()
+            b.text:SetPoint("LEFT", b.icon, "RIGHT", 4, 0)
+        end
+    end
+    if opts.fit then
+        local setText = b.SetText
+        function b:SetText(t)
+            setText(self, t)
+            local sw = self.text and tonumber(self.text:GetStringWidth()) or 0
+            self:SetWidth(math.max(40, math.ceil(sw) + (self.icon and 34 or 24)))
+        end
+        b:SetText(text or "")
+    end
+    return b
+end
+
+-- Dialog gomb (valasz egy kerdesre): normal (22px) szoveges gomb (S.Button). A Blizzard gombnal
+-- a kind nem latszik; a tartalek lapos gombnal kind "primary": narancs kitoltes + vilagos szel.
 function S.ActionButton(parent, text, kind, w, h)
-    local b = S.FlatButton(parent, text, w, h or 24)
-    b.text:SetFontObject("GameFontNormal")
+    local b = S.Button(parent, text, w, h)
+    b.kind = kind or "secondary"
+    if b.blizz then return b end
     if kind == "primary" then
         local c, e, hl = S.BTN_PRIMARY_BG, S.BTN_PRIMARY_EDGE, S.BTN_PRIMARY_HL
         b.bg:SetColorTexture(c[1], c[2], c[3], c[4])
@@ -192,27 +264,39 @@ end
 
 -- Tagolt valaszto (egyszerre egy, mint a ping ablak "Ask / Always / Never" sora).
 -- items = { { value, label }, ... }. seg:Select(value); seg.onSelect(value) kattintaskor.
--- A kijelolt elem: BTN_SEL hatter + narancs (ACCENT) szel; egyforma szeles sor: S.ButtonRow(f, seg.buttons, ...)
+-- Blizzard gombokkal (S.Button): a kijelolt elem vilagit (LockHighlight) es feher a felirata.
+-- Tartalek lapos gomboknal: BTN_SEL hatter + narancs (ACCENT) szel.
+-- Egyforma szeles sor: S.ButtonRow(f, seg.buttons, ...)
 function S.Segmented(parent, items, w, h, gap)
     local seg = { buttons = {} }
     w, h, gap = w or 90, h or 18, gap or 3
+    local small = h < S.BTN_H
     function seg:Select(value)
         self.value = value
         for _, b in ipairs(self.buttons) do
             local on = b.value == value
-            local c = on and S.BTN_SEL or S.BTN_BG
-            b.bg:SetColorTexture(c[1], c[2], c[3], c[4])
-            if on then
-                local e = S.BTN_PRIMARY_EDGE
-                b:SetEdgeColor(e[1], e[2], e[3], e[4])
+            if b.blizz then
+                if on then b:LockHighlight() else b:UnlockHighlight() end
+                if on then
+                    b:SetNormalFontObject(small and "GameFontHighlightSmall" or "GameFontHighlight")
+                else
+                    b:SetNormalFontObject(small and "GameFontNormalSmall" or "GameFontNormal")
+                end
             else
-                b:SetEdgeColor(S.GOLD[1], S.GOLD[2], S.GOLD[3], S.BTN_EDGE_A)
+                local c = on and S.BTN_SEL or S.BTN_BG
+                b.bg:SetColorTexture(c[1], c[2], c[3], c[4])
+                if on then
+                    local e = S.BTN_PRIMARY_EDGE
+                    b:SetEdgeColor(e[1], e[2], e[3], e[4])
+                else
+                    b:SetEdgeColor(S.GOLD[1], S.GOLD[2], S.GOLD[3], S.BTN_EDGE_A)
+                end
+                b.text:SetFontObject(on and "GameFontHighlightSmall" or "GameFontDisableSmall")
             end
-            b.text:SetFontObject(on and "GameFontHighlightSmall" or "GameFontDisableSmall")
         end
     end
     for i, it in ipairs(items) do
-        local b = S.FlatButton(parent, it[2], w, h)
+        local b = S.Button(parent, it[2], w, h)
         b.value = it[1]
         if i > 1 then b:SetPoint("LEFT", seg.buttons[i - 1], "RIGHT", gap, 0) end
         b:SetScript("OnClick", function(self)

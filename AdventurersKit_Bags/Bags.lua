@@ -533,13 +533,12 @@ local content = CreateFrame("Frame", nil, scroll)
 content:SetSize(220, 10)
 scroll:SetScrollChild(content)
 
-local junkBtn = CreateFrame("Button", nil, list, "UIPanelButtonTemplate")
-junkBtn:SetSize(240, 20)
+local junkBtn = NS.Style.Button(list, "", 240)
 junkBtn:Hide()
 
 -- Bank gombok (To bank / From bank): csak nyitott banknal aktivak (lent: BankMove)
-local toBankBtn = NS.Style.FlatButton(list, L["To bank"], 117, 20)
-local fromBankBtn = NS.Style.FlatButton(list, L["From bank"], 117, 20)
+local toBankBtn = NS.Style.Button(list, L["To bank"], 117)
+local fromBankBtn = NS.Style.Button(list, L["From bank"], 117)
 toBankBtn:Hide()
 fromBankBtn:Hide()
 
@@ -1100,9 +1099,10 @@ local function GetSetRow(i)
     r.icon:SetSize(16, 16)
     r.icon:SetPoint("LEFT", 2, 0)
     r.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-    r.from = NS.Style.FlatButton(r, L["From bank"], 60, 18)
+    -- kompakt Blizzard gomb: a keret miatt kicsit szelesebb, mint a lapos volt
+    r.from = NS.Style.Button(r, L["From bank"], 66, NS.Style.BTN_H_SMALL)
     r.from:SetPoint("RIGHT", 0, 0)
-    r.to = NS.Style.FlatButton(r, L["To bank"], 60, 18)
+    r.to = NS.Style.Button(r, L["To bank"], 60, NS.Style.BTN_H_SMALL)
     r.to:SetPoint("RIGHT", r.from, "LEFT", -4, 0)
     r.name = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     r.name:SetPoint("LEFT", r.icon, "RIGHT", 6, 0)
@@ -1154,9 +1154,7 @@ NS.UpdateBankButtons = function()
     local btns = { toBankBtn, fromBankBtn }
     for _, r in ipairs(setRows) do btns[#btns + 1] = r.to; btns[#btns + 1] = r.from end
     for _, b in ipairs(btns) do
-        if on then b:Enable() else b:Disable() end
-        b.text:SetFontObject(on and "GameFontNormalSmall" or "GameFontDisableSmall")
-        b.hl:SetShown(on)
+        if on then b:Enable() else b:Disable() end -- a szurke kinezetet a gomb maga intezi (NS.Style.Button)
     end
 end
 

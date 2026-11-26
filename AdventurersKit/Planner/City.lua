@@ -166,45 +166,10 @@ city.sep = city:CreateTexture(nil, "ARTWORK")
 city.sep:SetHeight(1)
 city.sep:SetColorTexture(1, 0.82, 0, 0.3)
 
--- Lapos gomb a lista stilusahoz (a piros UIPanelButton helyett): sotet hatter, vekony arany
--- keret, hoverre vilagosabb; opcionalis kis ikon a szoveg elott. Szelesseg a szoveghez igazodik.
+-- Szoveges gomb a lista aljan / fejleceben: a WoW sajat gombja (NS.Style.Button, kompakt 18px),
+-- opcionalis kis ikon a szoveg elott; a szelesseg a szoveghez igazodik (b:SetText utan is).
 local function FlatBtn(text, icon, coords)
-    local b = CreateFrame("Button", nil, city)
-    b:SetHeight(18)
-    local bg = b:CreateTexture(nil, "BACKGROUND")
-    bg:SetAllPoints()
-    bg:SetColorTexture(0.08, 0.06, 0.03, 0.85)
-    local function edge(p1, p2, w, h)
-        local t = b:CreateTexture(nil, "BORDER")
-        t:SetColorTexture(1, 0.82, 0, 0.35)
-        t:SetPoint(p1); t:SetPoint(p2)
-        if w then t:SetWidth(w) else t:SetHeight(h) end
-        return t
-    end
-    b.edges = { edge("TOPLEFT", "TOPRIGHT", nil, 1), edge("BOTTOMLEFT", "BOTTOMRIGHT", nil, 1),
-        edge("TOPLEFT", "BOTTOMLEFT", 1), edge("TOPRIGHT", "BOTTOMRIGHT", 1) }
-    local hl = b:CreateTexture(nil, "HIGHLIGHT")
-    hl:SetPoint("TOPLEFT", 1, -1); hl:SetPoint("BOTTOMRIGHT", -1, 1)
-    hl:SetColorTexture(1, 0.82, 0, 0.15)
-    b.text = b:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    if icon then
-        b.icon = b:CreateTexture(nil, "ARTWORK")
-        b.icon:SetSize(13, 13)
-        b.icon:SetPoint("LEFT", 4, 0)
-        b.icon:SetTexture(icon)
-        if coords then b.icon:SetTexCoord(unpack(coords)) else b.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92) end
-        b.text:SetPoint("LEFT", b.icon, "RIGHT", 4, 0)
-    else
-        b.text:SetPoint("CENTER", 0, 0)
-    end
-    function b:SetText(t)
-        self.text:SetText(t)
-        self:SetWidth(math.ceil(self.text:GetStringWidth()) + (self.icon and 25 or 16))
-    end
-    b:SetScript("OnEnable", function(self) self.text:SetFontObject("GameFontNormalSmall") end)
-    b:SetScript("OnDisable", function(self) self.text:SetFontObject("GameFontDisableSmall") end)
-    b:SetText(text)
-    return b
+    return NS.Style.Button(city, text, nil, NS.Style.BTN_H_SMALL, { icon = icon, coords = coords, fit = true })
 end
 city.dungeonBtn = FlatBtn(L["Dungeon quests"], NS.DUNGEON_ICON)
 city.dungeonBtn:SetPoint("BOTTOMRIGHT", city, "BOTTOMRIGHT", -22, 12)
@@ -775,7 +740,7 @@ end
 NS.CityAutoOpen = AutoOpen
 
 -- also sor bal oldalan: elrejtes 20 percre (a panel ikonja / /ak city kozben is megnyitja)
-city.hideBtn = NS.Style.FlatButton(city, L["Hide for 20 min"], 110, 18)
+city.hideBtn = NS.Style.Button(city, L["Hide for 20 min"], 110, NS.Style.BTN_H_SMALL)
 city.hideBtn:SetPoint("BOTTOMLEFT", city, "BOTTOMLEFT", 12, 12)
 city.hideBtn:SetScript("OnClick", function()
     NS.CharDB().cityHideUntil = time() + HIDE_SECS

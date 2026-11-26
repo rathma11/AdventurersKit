@@ -48,8 +48,8 @@ question:SetWidth(W - 2 * PAD)
 question:SetJustifyH("LEFT")
 question:SetText(L["Ping your target in this group?"])
 
--- (masik ablakokhoz is: pl. a dungeon quest megosztas; ugyanaz, mint S.FlatButton)
-NS.FlatButton = function(parent, text, w, h) return S.FlatButton(parent, text, w, h) end
+-- (masik ablakokhoz is: pl. a dungeon quest megosztas; ugyanaz, mint S.Button: Blizzard gomb)
+NS.FlatButton = function(parent, text, w, h) return S.Button(parent, text, w, h) end
 
 -- 1) valasz erre a csapatra: ket egyforma gomb, a ping a fo valasz
 local yes = S.ActionButton(f, L["Ping in this group"], "primary")

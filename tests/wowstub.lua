@@ -147,7 +147,18 @@ function Obj:GetObjectType() return self.__kind end
 function Obj:IsObjectType(t) return self.__kind == t end
 function Obj:GetID() return self.__id or 0 end
 function Obj:SetID(id) self.__id = id; return self end
-function Obj:SetText(t) self.__text = t; return self end
+function Obj:SetText(t) self.__text = t; if self.__fs then self.__fs.__text = t end; return self end
+-- button textures: a template button (UIPanelButtonTemplate) has its normal texture from the template
+function Obj:SetNormalTexture(t) self.__normalTex = t; return self end
+function Obj:GetNormalTexture()
+    if self.__normalTex then return self.__normalTex end
+    if type(self.__template) == "string" and self.__template:find("Button") then return NewObj("Texture", nil, self) end
+end
+-- a Button's own label (UIPanelButtonTemplate): follows SetText like in the game
+function Obj:GetFontString()
+    if not self.__fs then self.__fs = NewObj("FontString", nil, self); self.__fs.__text = self.__text end
+    return self.__fs
+end
 function Obj:SetFormattedText(fmt, ...) self.__text = fmt:format(...); return self end
 function Obj:GetText() return self.__text end
 function Obj:GetStringWidth() return #(tostring(self.__text or "")) * 6 end

@@ -188,7 +188,7 @@ o:Text(L["Chat: /ak debug <section> prints a snapshot; /ak debug <section> on | 
 
 -- Enable all: mind be; ha mar mind be van, a gomb "Disable all" (mind ki)
 local function RefreshEnableAll()
-    enableAll.text:SetText(NS.DebugAllOn() and L["Disable all"] or L["Enable all"])
+    enableAll:SetText(NS.DebugAllOn() and L["Disable all"] or L["Enable all"])
 end
 o:OnRefresh(RefreshEnableAll)
 enableAll:SetScript("OnClick", function()

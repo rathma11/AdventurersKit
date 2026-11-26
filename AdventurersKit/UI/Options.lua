@@ -254,9 +254,7 @@ local function OptFlow(page)
     -- Gomb + leiras alatta
     function f:Button(text, width, desc, onClick, x)
         x = x or 28
-        local b = CreateFrame("Button", nil, page, "UIPanelButtonTemplate")
-        b:SetSize(width or 160, 22)
-        b:SetText(text)
+        local b = NS.Style.Button(page, text, width or 160)
         -- gombra kattintas: a visszajelzes akkor is kikerul a chatre, ha a chat ki van kapcsolva
         b:SetScript("OnClick", function(...) NS.Loud(onClick, ...) end)
         local d
