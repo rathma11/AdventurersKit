@@ -505,6 +505,7 @@ list.rows = {}
 -- taska bezarasakor a kiemeles is megszunik
 list:HookScript("OnHide", function() if NS.BagFocus then NS.BagFocus(nil) end end)
 local RefreshBagList -- lent
+local LayoutSets -- lent (felszereles szettek nyitott banknal)
 
 -- Osszecsukas: csak a fejlec latszik
 local collapseBtn = CreateFrame("Button", nil, list)
@@ -661,7 +662,8 @@ RefreshBagList = function()
     for _, e in ipairs(scan.bankOnly) do rows[#rows + 1] = e end
     -- osszecsukva, meg szkenneles nelkul: a ful latszik (kinyitni ezzel lehet), szam nelkul
     local unknown = QuestFocusDB.bagListCollapsed and not scan.done
-    if #rows == 0 and not unknown then list:Hide() return end
+    local nSets = NS.EquipSetCount and NS.EquipSetCount() or 0
+    if #rows == 0 and nSets == 0 and not unknown then list:Hide() return end
 
     list.title:SetText(unknown and L["Quest items"] or (L["Quest items (%d)"]):format(#rows))
     UpdateCollapseIcon()
@@ -714,6 +716,7 @@ RefreshBagList = function()
         y = y - 32
     end
     for i = #rows + 1, #list.rows do list.rows[i]:Hide() end
+    if LayoutSets then y = LayoutSets(y) end
     local contentH = -y
     content:SetHeight(math.max(contentH, 1))
 
@@ -848,8 +851,12 @@ local function FinishMove(reason)
             or (m.dir == "deposit" and L["the bank is full"] or L["your bags are full"])
         msg = msg .. " " .. (L["%d left: %s."]):format(left, why)
     end
+    if (m.equipped or 0) > 0 then
+        msg = msg .. " " .. (L["%d equipped, left on you."]):format(m.equipped)
+    end
+    if m.label then msg = m.label .. ": " .. msg end
     NS.Loud(Print, msg)
-    m.result = { moved = m.moved, left = left, reason = reason }
+    m.result = { moved = m.moved, left = left, reason = reason, equipped = m.equipped or 0 }
     NS.lastBankMove = m.result
     if NS.UpdateBankButtons then NS.UpdateBankButtons() end
 end
@@ -911,23 +918,48 @@ moverFrame:SetScript("OnUpdate", function(_, dt)
 end)
 
 -- dir: "deposit" (taska -> bank) / "withdraw" (bank -> taska); ids: { [itemId] = true }
-local function BankMove(dir, ids)
+-- opts (felszereles szettekhez, mind opcionalis):
+--   keys    = { ["bag:slot"] = true }: pontos helyek; ezek mennek elobb (ha meg az az item van ott)
+--   limit   = { [itemId] = n }: ennyi stack mehet itemenkent (a szett ennyi slotjaban van)
+--   equipped = n (rajtad levo, nem mozgatott itemek, az osszegzesbe), label = sor eleje, empty = uzenet
+local function BankMove(dir, ids, opts)
+    opts = opts or {}
     if mover then return false end
     if not bankOpen then NS.Loud(Print, L["Open your bank first."]) return false end
-    local queue = {}
-    for _, bag in ipairs(dir == "deposit" and InvBags() or BankBags()) do
-        for slot = 1, ContainerSlots(bag) do
-            local id, count = ContainerItem(bag, slot)
-            if id and ids[id] then queue[#queue + 1] = { bag = bag, slot = slot, id = id, count = count or 1 } end
+    local queue, taken = {}, {}
+    local limit = opts.limit
+    local function take(bag, slot)
+        local key = bag .. ":" .. slot
+        if taken[key] then return end
+        local id, count = ContainerItem(bag, slot)
+        if not (id and ids[id]) then return end
+        if limit then
+            if (limit[id] or 0) <= 0 then return end
+            limit[id] = limit[id] - 1
+        end
+        taken[key] = true
+        queue[#queue + 1] = { bag = bag, slot = slot, id = id, count = count or 1 }
+    end
+    local sources = dir == "deposit" and InvBags() or BankBags()
+    if opts.keys then
+        for _, bag in ipairs(sources) do
+            for slot = 1, ContainerSlots(bag) do
+                if opts.keys[bag .. ":" .. slot] then take(bag, slot) end
+            end
         end
     end
+    for _, bag in ipairs(sources) do
+        for slot = 1, ContainerSlots(bag) do take(bag, slot) end
+    end
     if #queue == 0 then
-        NS.Loud(Print, dir == "deposit" and L["No quest items in your bags to put in the bank."]
+        local msg = opts.empty or (dir == "deposit" and L["No quest items in your bags to put in the bank."]
             or L["No quest items for your current quests in the bank."])
-        NS.lastBankMove = { moved = 0, left = 0, reason = "empty" }
+        if (opts.equipped or 0) > 0 then msg = msg .. " " .. (L["%d equipped, left on you."]):format(opts.equipped) end
+        NS.Loud(Print, opts.label and (opts.label .. ": " .. msg) or msg)
+        NS.lastBankMove = { moved = 0, left = 0, reason = "empty", equipped = opts.equipped or 0 }
         return false
     end
-    mover = { dir = dir, queue = queue, moved = 0 }
+    mover = { dir = dir, queue = queue, moved = 0, equipped = opts.equipped, label = opts.label }
     moveElapsed = STEP -- az elso lepes azonnal (a kovetkezo frame-ben)
     moverFrame:Show()
     if NS.UpdateBankButtons then NS.UpdateBankButtons() end
@@ -955,9 +987,173 @@ NS.BankMoveIds = BankMove -- tesztekhez
 NS.BankMoveStep = MoveStep -- tesztekhez
 NS.BankIsMoving = function() return mover ~= nil end
 
+---------------------------------------------------------------------------
+-- Felszereles szettek (a jatek Equipment Managere) a bankba / a bankbol
+--  - To bank: a szett itemjei a taskabol a bankba; ami rajtad van, az marad (az osszegzes szol).
+--  - From bank: a szett itemjei a bankbol (fo bank + bank taskak) a taskaba.
+-- Pontos helyek: C_EquipmentSet.GetItemLocations + EquipmentManager_GetLocationData;
+-- ha nincs / elavult, itemID szerint, de itemenkent csak annyit, ahany slotban a szettben szerepel.
+-- Ha a kliensben nincs Equipment Manager, a resz egyszeruen nem jelenik meg.
+---------------------------------------------------------------------------
+local function SetsSupported()
+    local E = C_EquipmentSet
+    return type(E) == "table" and type(E.GetEquipmentSetIDs) == "function"
+        and type(E.GetEquipmentSetInfo) == "function" and type(E.GetItemIDs) == "function"
+end
+
+local function EquipSets()
+    local out = {}
+    if not SetsSupported() then return out end
+    local ok, ids = pcall(C_EquipmentSet.GetEquipmentSetIDs)
+    if not ok or type(ids) ~= "table" then return out end
+    for _, setID in ipairs(ids) do
+        local name, icon = C_EquipmentSet.GetEquipmentSetInfo(setID)
+        if name then out[#out + 1] = { id = setID, name = name, icon = icon } end
+    end
+    table.sort(out, function(a, b) return a.name < b.name end)
+    return out
+end
+NS.EquipSets = EquipSets
+
+-- A szett terve: ids, limit (itemenkent hany slot), keys (pontos taska / bank helyek), equipped
+local function SetPlan(setID, dir)
+    local ids, limit, keys, equipped, total = {}, {}, nil, 0, 0
+    local ok, items = pcall(C_EquipmentSet.GetItemIDs, setID)
+    if not ok or type(items) ~= "table" then items = {} end
+    for slot, id in pairs(items) do
+        if type(id) == "number" and id > 1 then -- 0 / 1: ures / kihagyott slot
+            total = total + 1
+            if GetInventoryItemID("player", slot) == id then
+                equipped = equipped + 1
+            else
+                ids[id] = true
+                limit[id] = (limit[id] or 0) + 1
+            end
+        end
+    end
+    if type(C_EquipmentSet.GetItemLocations) == "function" and EquipmentManager_GetLocationData then
+        local okL, locs = pcall(C_EquipmentSet.GetItemLocations, setID)
+        if okL and type(locs) == "table" then
+            for _, loc in pairs(locs) do
+                if type(loc) == "number" and loc > 1 then
+                    local okD, d = pcall(EquipmentManager_GetLocationData, loc)
+                    if okD and type(d) == "table" and d.isBags and d.bag and d.slot then
+                        keys = keys or {}
+                        keys[d.bag .. ":" .. d.slot] = true
+                    end
+                end
+            end
+        end
+    end
+    if dir == "withdraw" then
+        -- ami mar a taskaban van, azt nem kell kihozni
+        for _, bag in ipairs(InvBags()) do
+            for slot = 1, ContainerSlots(bag) do
+                local id = ContainerItem(bag, slot)
+                if id and limit[id] then limit[id] = limit[id] - 1 end
+            end
+        end
+    end
+    return ids, limit, keys, equipped, total
+end
+
+local function SetMove(setID, dir)
+    if not SetsSupported() then return false end
+    local name = C_EquipmentSet.GetEquipmentSetInfo(setID) or "?"
+    local ids, limit, keys, equipped = SetPlan(setID, dir)
+    return BankMove(dir, ids, { limit = limit, keys = keys, equipped = equipped, label = name,
+        empty = dir == "deposit" and L["nothing of this set in your bags."] or L["nothing of this set in the bank."] })
+end
+NS.SetToBank = function(setID) return SetMove(setID, "deposit") end
+NS.SetFromBank = function(setID) return SetMove(setID, "withdraw") end
+
+-- Sorok a lista aljan (csak nyitott banknal): [ikon] nev   [To bank] [From bank]
+local setHeader = content:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+setHeader:SetTextColor(NS.Style.SECTION[1], NS.Style.SECTION[2], NS.Style.SECTION[3])
+setHeader:SetText(L["EQUIPMENT SETS"])
+setHeader:Hide()
+local setRows = {}
+
+local function SetTip(self, toBank)
+    local s = self:GetParent().set
+    if not s then return end
+    local Tip = NS.Style.Tip
+    local tt = Tip.Begin(self, "ANCHOR_RIGHT", s.name)
+    Tip.Text(tt, toBank and L["Puts this set's items from your bags into the bank. Equipped items stay on you."]
+        or L["Takes this set's items out of the bank (main bank and bank bags) into your bags."])
+    if SetsSupported() then
+        local _, _, _, equipped, total = SetPlan(s.id, "deposit")
+        Tip.Gap(tt)
+        Tip.Row(tt, L["Items in the set"], total)
+        Tip.Row(tt, L["Equipped"], equipped)
+    end
+    if mover then Tip.Text(tt, L["Moving items..."], Tip.WARN) end
+    tt:Show()
+end
+
+local function GetSetRow(i)
+    local r = setRows[i]
+    if r then return r end
+    r = CreateFrame("Frame", nil, content)
+    r:SetSize(218, 22)
+    r.icon = r:CreateTexture(nil, "ARTWORK")
+    r.icon:SetSize(16, 16)
+    r.icon:SetPoint("LEFT", 2, 0)
+    r.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    r.from = NS.Style.FlatButton(r, L["From bank"], 60, 18)
+    r.from:SetPoint("RIGHT", 0, 0)
+    r.to = NS.Style.FlatButton(r, L["To bank"], 60, 18)
+    r.to:SetPoint("RIGHT", r.from, "LEFT", -4, 0)
+    r.name = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    r.name:SetPoint("LEFT", r.icon, "RIGHT", 6, 0)
+    r.name:SetPoint("RIGHT", r.to, "LEFT", -4, 0)
+    r.name:SetJustifyH("LEFT")
+    r.name:SetWordWrap(false)
+    r.to:SetScript("OnClick", function(self) local s = self:GetParent().set; if s then NS.SetToBank(s.id) end end)
+    r.from:SetScript("OnClick", function(self) local s = self:GetParent().set; if s then NS.SetFromBank(s.id) end end)
+    r.to:SetScript("OnEnter", function(self) SetTip(self, true) end)
+    r.from:SetScript("OnEnter", function(self) SetTip(self, false) end)
+    r.to:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    r.from:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    setRows[i] = r
+    return r
+end
+
+NS.EquipSetCount = function() return bankOpen and #EquipSets() or 0 end
+
+-- a quest item sorok alatt, y-tol lefele; visszaadja az uj y-t
+LayoutSets = function(y)
+    local sets = bankOpen and EquipSets() or {}
+    if #sets == 0 then
+        setHeader:Hide()
+        for _, r in ipairs(setRows) do r:Hide() end
+        return y
+    end
+    y = y - 4
+    setHeader:ClearAllPoints()
+    setHeader:SetPoint("TOPLEFT", content, "TOPLEFT", 4, y)
+    setHeader:Show()
+    y = y - 16
+    for i, s in ipairs(sets) do
+        local r = GetSetRow(i)
+        r.set = s
+        r.icon:SetTexture(s.icon or 134400)
+        r.name:SetText(s.name)
+        r:ClearAllPoints()
+        r:SetPoint("TOPLEFT", content, "TOPLEFT", 2, y)
+        r:Show()
+        y = y - 24
+    end
+    for i = #sets + 1, #setRows do setRows[i]:Hide() end
+    if NS.UpdateBankButtons then NS.UpdateBankButtons() end
+    return y
+end
+
 NS.UpdateBankButtons = function()
     local on = bankOpen and not mover
-    for _, b in ipairs({ toBankBtn, fromBankBtn }) do
+    local btns = { toBankBtn, fromBankBtn }
+    for _, r in ipairs(setRows) do btns[#btns + 1] = r.to; btns[#btns + 1] = r.from end
+    for _, b in ipairs(btns) do
         if on then b:Enable() else b:Disable() end
         b.text:SetFontObject(on and "GameFontNormalSmall" or "GameFontDisableSmall")
         b.hl:SetShown(on)
@@ -1210,6 +1406,7 @@ ev:RegisterEvent("PLAYER_REGEN_ENABLED")
 ev:RegisterEvent("UPDATE_BINDINGS")
 ev:RegisterEvent("BANKFRAME_OPENED")
 ev:RegisterEvent("BANKFRAME_CLOSED")
+if C_EquipmentSet then pcall(ev.RegisterEvent, ev, "EQUIPMENT_SETS_CHANGED") end -- a szett sorok frissulnek
 local pending
 ev:SetScript("OnEvent", function(_, event)
     if event == "BANKFRAME_OPENED" or event == "BANKFRAME_CLOSED" then

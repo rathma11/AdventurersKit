@@ -654,7 +654,22 @@ def("GetItemCooldown", function() return 0, 0, 1 end)
 def("GetInventoryItemDurability", function(slot)
     if slot == 1 or slot == 5 or slot == 16 then return math.floor(100 * W.durability), 100 end
 end)
-def("GetInventoryItemID", function() return nil end)
+def("GetInventoryItemID", function(_, slot) return W.equipped and W.equipped[slot] or nil end) -- W.equipped[slot] = itemID
+-- Equipment Manager (only after W.InstallEquipmentSets; absent by default like an older client).
+-- W.equipSets = { { id, name, icon, items = { [invSlot] = itemID }, locs = { [invSlot] = loc } } },
+-- W.locData[loc] = { isBags = true, bag = b, slot = s } (what EquipmentManager_GetLocationData returns)
+function W.InstallEquipmentSets()
+    W.equipSets, W.locData = W.equipSets or {}, W.locData or {}
+    local function find(id) for _, s in ipairs(W.equipSets) do if s.id == id then return s end end end
+    rawset(G, "C_EquipmentSet", {
+        GetEquipmentSetIDs = function() local t = {}; for _, s in ipairs(W.equipSets) do t[#t + 1] = s.id end; return t end,
+        GetEquipmentSetInfo = function(id) local s = find(id); if s then return s.name, s.icon or 134400, s.id end end,
+        GetItemIDs = function(id) local s = find(id); return s and s.items or {} end,
+        GetItemLocations = function(id) local s = find(id); return s and s.locs or {} end,
+    })
+    rawset(G, "EquipmentManager_GetLocationData", function(loc) return W.locData[loc] or {} end)
+end
+function W.RemoveEquipmentSets() rawset(G, "C_EquipmentSet", nil); rawset(G, "EquipmentManager_GetLocationData", nil) end
 def("GetInventoryItemCount", function() return 0 end)
 def("GetWeaponEnchantInfo", function() return false end)
 def("C_Item", {
@@ -800,7 +815,8 @@ def("ForeverDungeonJournal", nil)
 local OPTIONAL_NIL = { TomTom = true, Bagnon = true, ForeverDungeonJournal = true, ForeverDungeonJournal_NS = true,
     issecretvalue = true, canaccessvalue = true,
     QuestieLoader = true, Questie = true, QuestFocusDB = true, QuestFocusNS = true, BagBrother = true,
-    ElvUI = true, AdiBags = true, ArkInventory = true, C_PartyInfo = true }
+    ElvUI = true, AdiBags = true, ArkInventory = true, C_PartyInfo = true,
+    C_EquipmentSet = true, EquipmentManager_GetLocationData = true }
 setmetatable(G, {
     __index = function(_, k)
         if type(k) ~= "string" or OPTIONAL_NIL[k] then return nil end

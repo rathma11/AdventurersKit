@@ -2538,6 +2538,64 @@ test("bags: quest items to bank / from bank", function()
     _G.MerchantFrame.__shown = merchantShown
 end)
 
+-- Equipment Manager sets: one click to the bank / back; equipped items stay; nothing outside the set
+test("bags: equipment sets to bank / from bank", function()
+    local merchantShown = _G.MerchantFrame.__shown
+    _G.MerchantFrame.__shown = false
+    local function setup()
+        -- 7001, 7002 in the set (7002 twice in the bag: only the set's own slot 3 belongs to it), 9002 ordinary
+        W.contents = { [0] = { size = 4, { id = 7001, count = 1 }, { id = 7002, count = 1 }, { id = 7002, count = 1 },
+            { id = 9002, count = 1 } }, [1] = { size = 0 }, [2] = { size = 0 }, [3] = { size = 0 }, [4] = { size = 0 },
+            [-1] = { size = 4 } }
+        for b = 5, 10 do W.contents[b] = { size = 0 } end
+    end
+    local function at(bag, slot) local c = W.contents[bag]; return c and c[slot] and c[slot].id end
+    local function inBank(id)
+        local n = 0
+        for _, b in ipairs({ -1, 5, 6, 7, 8, 9, 10 }) do
+            local c = W.contents[b]
+            for s = 1, c.size do if c[s] and c[s].id == id then n = n + 1 end end
+        end
+        return n
+    end
+    setup()
+    W.bankOpen = true
+    W.Fire("BANKFRAME_OPENED")
+    eq(NS.EquipSetCount(), 0, "client without an Equipment Manager: no set rows")
+    eq(NS.SetToBank(1), false, "...and no move")
+    W.InstallEquipmentSets()
+    W.equipSets = { { id = 1, name = "Tank", items = { [1] = 7001, [5] = 7002, [16] = 7003 }, locs = { [1] = 101, [5] = 105, [16] = 116 } } }
+    W.locData = { [101] = { isBags = true, bag = 0, slot = 1 }, [105] = { isBags = true, bag = 0, slot = 3 }, [116] = { isPlayer = true, slot = 16 } }
+    W.equipped = { [16] = 7003 }
+    eq(NS.EquipSetCount(), 1, "bank open: one set row")
+    eq(NS.EquipSets()[1].name, "Tank", "set name")
+    local chatBefore = #W.chat
+    eq(NS.SetToBank(1), true, "set to bank starts")
+    W.Advance(2, 0.05)
+    eq(at(0, 1), nil, "7001 (set slot) moved")
+    eq(at(0, 3), nil, "7002 at the set's own location moved")
+    eq(at(0, 2), 7002, "the other 7002 copy stays (only one in the set)")
+    eq(at(0, 4), 9002, "ordinary item stays")
+    eq(inBank(7001) + inBank(7002), 2, "two items in the bank")
+    eq(NS.lastBankMove.moved, 2, "moved 2")
+    eq(NS.lastBankMove.equipped, 1, "1 equipped, skipped")
+    local said = table.concat(W.chat, "\n", chatBefore + 1)
+    check(contains(said, "Tank:") and contains(said, "1 equipped"), "summary names the set and the equipped item: " .. said)
+    -- from bank: 7001 comes back; 7002 is already in the bags (the other copy), so it stays in the bank
+    eq(NS.SetFromBank(1), true, "set from bank starts")
+    W.Advance(2, 0.05)
+    eq(inBank(7001), 0, "7001 back in the bags")
+    eq(inBank(7002), 1, "7002 stays: one copy already in the bags")
+    eq(NS.lastBankMove.moved, 1, "withdraw moved 1")
+    -- bank closed: rows gone
+    W.bankOpen = nil
+    W.Fire("BANKFRAME_CLOSED")
+    eq(NS.EquipSetCount(), 0, "bank closed: no set rows")
+    W.RemoveEquipmentSets()
+    W.equipSets, W.locData, W.equipped, W.contents = nil, nil, nil, {}
+    _G.MerchantFrame.__shown = merchantShown
+end)
+
 ---------------------------------------------------------------------------
 -- Report
 ---------------------------------------------------------------------------
