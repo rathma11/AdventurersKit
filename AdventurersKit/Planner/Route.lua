@@ -172,14 +172,171 @@ local function FolkIds(kind)
     end
     return T and type(T.townsfolk) == "table" and T.townsfolk[kind]
 end
+---------------------------------------------------------------------------
+-- Tanult arusok: a Questie nem ismer minden (pl. WoW: Forever-only) arust. Amit latunk, azt
+-- megjegyezzuk (account-wide, QuestFocusDB.learnedVendors[npcId]):
+--   - MERCHANT_SHOW: az arus ablaka nyitva -> a jatekos pozicioja (mellette allsz), javit-e
+--     (CanMerchantRepair); "visited".
+--   - target / mouseover: barati NPC arus-cimmel a tooltip 2. soraban (<Armorer>, <General Goods>,
+--     ...), interakcios tavon belul -> a jatekos pozicioja kozelites; "seen".
+--   - ha a Questie ismeri az NPC-t (spawn koordinatakkal), azokat hasznaljuk.
+-- A legkozelebbi arus keresese (Sell / Repair) ezeket is nezi a Questie listak mellett.
+-- Secret ertekek: a GUID / nevet NS.SafeUnitGUID / SafeUnitName adja (titkos -> nil).
+---------------------------------------------------------------------------
+local VENDOR_TITLES = { "armorer", "weaponsmith", "blacksmith", "merchant", "goods", "supplies", "vendor", "trader",
+    "food", "drink", "bowyer", "gunsmith", "baker", "butcher", "grocer", "innkeeper", "reagent", "poison", "wine",
+    "tradesman", "tradeswoman", "outfitter", "provision", "quartermaster", "fishmonger", "cook", "brew" }
+local REPAIR_TITLES = { "armorer", "weaponsmith", "blacksmith", "smith" }
+local function TitleMatch(title, list)
+    title = title:lower()
+    for _, w in ipairs(list) do if title:find(w, 1, true) then return true end end
+    return false
+end
+
+local function NpcIdFromGUID(guid)
+    if type(guid) ~= "string" then return end
+    local kind, id = guid:match("^(%a+)%-[^-]*%-[^-]*%-[^-]*%-[^-]*%-(%d+)")
+    if kind == "Creature" or kind == "Vehicle" then return tonumber(id) end
+end
+
+-- a tooltip 2. sora (NPC cim), titkos szoveg eseten nil
+local scanTip
+local function UnitTitle(unit)
+    local text
+    if C_TooltipInfo and type(C_TooltipInfo.GetUnit) == "function" then
+        local ok, data = pcall(C_TooltipInfo.GetUnit, unit)
+        local line = ok and type(data) == "table" and type(data.lines) == "table" and data.lines[2]
+        text = line and line.leftText
+    else
+        if not scanTip then
+            scanTip = CreateFrame("GameTooltip", "AdventurersKitScanTip", UIParent, "GameTooltipTemplate")
+        end
+        scanTip:SetOwner(UIParent, "ANCHOR_NONE")
+        pcall(scanTip.SetUnit, scanTip, unit)
+        local fs = _G["AdventurersKitScanTipTextLeft2"]
+        text = fs and fs:GetText()
+        scanTip:Hide()
+    end
+    if NS.IsSecret(text) or type(text) ~= "string" then return end
+    return text
+end
+
+local function PlayerMapPos()
+    local map = C_Map.GetBestMapForUnit("player")
+    local pos = map and C_Map.GetPlayerMapPosition(map, "player")
+    if not pos then return end
+    local x, y = pos:GetXY()
+    if not (x and y) or (x == 0 and y == 0) then return end
+    return map, x * 100, y * 100
+end
+
+-- unit: "npc" (arus ablak), "target", "mouseover"; visited: az arus ablak nyitva volt
+local function LearnVendor(unit, visited, repair)
+    if not QuestFocusDB then return end
+    local guid = NS.SafeUnitGUID(unit)
+    local id = NpcIdFromGUID(guid)
+    if not id then return end
+    local name = NS.SafeUnitName(unit)
+    local map, x, y = PlayerMapPos()
+    if not (name and map) then return end
+    local db = QuestFocusDB.learnedVendors or {}
+    QuestFocusDB.learnedVendors = db
+    local v = db[id]
+    if v and v.visited and not visited then return end -- a latogatott (pontos) adat marad
+    local fac = UnitFactionGroup(unit)
+    if NS.IsSecret(fac) then fac = nil end
+    db[id] = { name = name, map = map, x = math.floor(x * 10 + 0.5) / 10, y = math.floor(y * 10 + 0.5) / 10,
+        repair = repair or (v and v.repair) or false, visited = visited or nil,
+        faction = (fac == "Alliance" or fac == "Horde") and fac or nil, t = time and time() or 0 }
+    if not v then NS.Debug("city", "learned vendor %s (%d) %s at map %d %.1f, %.1f", name, id, visited and "visited" or "seen", map, x, y) end
+    return db[id]
+end
+NS.LearnVendor = LearnVendor
+
+-- target / mouseover: barati, nem jatekos NPC arus-cimmel, interakcios tavon belul (csak harcon kivul)
+local function ObserveVendor(unit)
+    if InCombatLockdown() or not UnitExists(unit) or UnitIsPlayer(unit) or UnitCanAttack("player", unit) then return end
+    if CheckInteractDistance and not CheckInteractDistance(unit, 4) then return end -- ~28 yd: a pozicio jo kozelites
+    local title = UnitTitle(unit)
+    if not title or not TitleMatch(title, VENDOR_TITLES) then return end
+    return LearnVendor(unit, false, TitleMatch(title, REPAIR_TITLES))
+end
+NS.ObserveVendor = ObserveVendor
+
+local vendorEv = CreateFrame("Frame")
+for _, e in ipairs({ "MERCHANT_SHOW", "PLAYER_TARGET_CHANGED", "UPDATE_MOUSEOVER_UNIT" }) do pcall(vendorEv.RegisterEvent, vendorEv, e) end
+vendorEv:SetScript("OnEvent", function(_, event)
+    if event == "MERCHANT_SHOW" then
+        LearnVendor("npc", true, CanMerchantRepair and CanMerchantRepair() and true or false)
+    elseif event == "PLAYER_TARGET_CHANGED" then
+        ObserveVendor("target")
+    else
+        ObserveVendor("mouseover")
+    end
+end)
+
+-- a tanult arusok mint forras lista (repairOnly: csak javitok); a Questie spawnokat elonyben
+local function LearnedSources(repairOnly)
+    local out = {}
+    local db = QuestFocusDB and QuestFocusDB.learnedVendors
+    if type(db) ~= "table" then return out end
+    local my = UnitFactionGroup("player")
+    for id, v in pairs(db) do
+        if type(v) == "table" and (not repairOnly or v.repair) and (not v.faction or v.faction == my) then
+            local npc = NS.GetNPC and NS.GetNPC(id)
+            if npc and type(npc.spawns) == "table" and next(npc.spawns) then
+                out[#out + 1] = { id = id, name = v.name or npc.name, spawns = npc.spawns, isNpc = true }
+            elseif v.map and v.x and v.y then
+                out[#out + 1] = { id = "learned" .. id, name = v.name, map = v.map, x = v.x, y = v.y }
+            end
+        end
+    end
+    return out
+end
+
+local function NearestLearned(repairOnly, pc, px, py)
+    local best, bestD
+    for _, s in ipairs(LearnedSources(repairOnly)) do
+        local p, d
+        if s.spawns then
+            p, d = Nearest({ s }, pc, px, py)
+        else
+            local wc, wx, wy = NS.WorldPos(s.map, s.x / 100, s.y / 100)
+            if wc == pc and wx then
+                p = { map = s.map, x = s.x, y = s.y, wc = wc, wx = wx, wy = wy, name = s.name }
+                d = math.sqrt((wx - px) ^ 2 + (wy - py) ^ 2)
+            end
+        end
+        if p and (not bestD or d < bestD) then best, bestD = p, d end
+    end
+    return best, bestD
+end
+NS.NearestLearnedVendor = function(repairOnly)
+    local pc, px, py = NS.PlayerWorldPos()
+    if not pc then return end
+    return NearestLearned(repairOnly, pc, px, py)
+end
+
+local QuestieTownsfolk -- lent
 NS.NearestTownsfolk = function(kind)
-    -- eladas (tele taska): a kozelebbi a javitok (armorer) es a kaja arusok kozul
+    -- eladas (tele taska): a kozelebbi a javitok (armorer), a kaja arusok es a tanult arusok kozul
     if kind == "Sell" then
         local p1, d1 = NS.NearestTownsfolk("Repair")
-        local p2, d2 = NS.NearestTownsfolk("Food")
-        if p1 and (not p2 or (d1 or 1e9) <= (d2 or 1e9)) then return p1, d1 end
-        return p2, d2
+        local p2, d2 = QuestieTownsfolk("Food")
+        local p3, d3 = NS.NearestLearnedVendor(false)
+        local best, bestD = p1, d1
+        if p2 and (not best or (d2 or 1e9) < (bestD or 1e9)) then best, bestD = p2, d2 end
+        if p3 and (not best or (d3 or 1e9) < (bestD or 1e9)) then best, bestD = p3, d3 end
+        return best, bestD
     end
+    local p, d = QuestieTownsfolk(kind)
+    if kind == "Repair" then
+        local p2, d2 = NS.NearestLearnedVendor(true)
+        if p2 and (not p or (d2 or 1e9) < (d or 1e9)) then return p2, d2 end
+    end
+    return p, d
+end
+QuestieTownsfolk = function(kind)
     local pc, px, py = NS.PlayerWorldPos()
     if not pc then return end
     local src = folkCache[kind]

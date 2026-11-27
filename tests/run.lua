@@ -2846,6 +2846,61 @@ test("bank snapshot: quest items left in the bank are flagged", function()
     Q.quests[160] = nil
 end)
 
+-- Vendors Questie doesn't know (WoW: Forever-only NPCs) are learned live and found as the nearest vendor
+test("learned vendors: merchant window and target title", function()
+    QuestFocusDB.learnedVendors = nil
+    W.MovePlayer(1429, 0.70, 0.30) -- far from the only Questie vendor (Test Armorer at 30, 80)
+    local _, d0 = NS.NearestTownsfolk("Sell")
+    check(d0 and d0 > 1000, "before: the nearest known vendor is far: " .. tostring(d0))
+    local function target(t)
+        W.units.target = t
+        W.Fire("PLAYER_TARGET_CHANGED")
+    end
+    local function learned(id) return QuestFocusDB.learnedVendors and QuestFocusDB.learnedVendors[id] end
+    -- not vendors / not usable: no entry
+    target({ name = "Southern Watch Guard", id = 272400, title = "Brotherhood of the Horse", near = true })
+    eq(learned(272400), nil, "a guard (no vendor title) is not learned")
+    target({ name = "Far Armorer", id = 272401, title = "Armorer", near = false })
+    eq(learned(272401), nil, "out of interact range: not learned")
+    target({ name = "Evil Armorer", id = 272402, title = "Armorer", near = true, hostile = true })
+    eq(learned(272402), nil, "hostile: not learned")
+    rawset(_G, "issecretvalue", function(v) return v == "SECRET" end)
+    target({ name = "Hidden Armorer", id = 272403, title = "Armorer", near = true, guid = "SECRET" })
+    eq(learned(272403), nil, "secret GUID: ignored, no error")
+    rawset(_G, "issecretvalue", nil)
+    -- the armorer in front of the player: learned from the target's title, as a repairer
+    target({ name = "Goren Grayfellow", id = 272435, title = "Armorer", near = true })
+    local v = learned(272435)
+    check(v and v.repair and not v.visited, "armorer learned (seen, repairs)")
+    local p, d = NS.NearestTownsfolk("Sell")
+    check(p and p.name == "Goren Grayfellow" and d < 5, "nearest vendor is now the one in front: " .. tostring(p and p.name) .. " " .. tostring(d))
+    local pr = NS.NearestTownsfolk("Repair")
+    eq(pr and pr.name, "Goren Grayfellow", "...and the nearest repairer")
+    -- a general goods merchant opened (visited, no repair): a sell vendor, not a repairer
+    W.MovePlayer(1429, 0.72, 0.30)
+    W.units.npc, W.merchantRepair = { name = "Odd Trader", id = 272500 }, false
+    W.Fire("MERCHANT_SHOW")
+    check(learned(272500) and learned(272500).visited and not learned(272500).repair, "merchant window: visited, no repair")
+    eq((NS.NearestTownsfolk("Sell")).name, "Odd Trader", "Sell: the trader is the closest now")
+    eq((NS.NearestTownsfolk("Repair")).name, "Goren Grayfellow", "Repair: still the armorer")
+    -- a seen update never overwrites a visited entry
+    W.MovePlayer(1429, 0.90, 0.90)
+    target({ name = "Odd Trader", id = 272500, title = "General Goods", near = true })
+    eq(learned(272500).x, 72, "visited position kept")
+    -- the other faction's vendor is not offered
+    target({ name = "Horde Trader", id = 272600, title = "Trade Supplies", near = true, faction = "Horde" })
+    check(learned(272600) ~= nil, "horde vendor stored")
+    local pf = NS.NearestTownsfolk("Sell")
+    check(pf and pf.name ~= "Horde Trader", "...but not offered to an alliance player")
+    -- an NPC Questie knows: its Questie spawn wins over the approximate position
+    target({ name = "Test Armorer", id = 950, title = "Armorer", near = true })
+    local pq = NS.NearestLearnedVendor(true)
+    check(pq and pq.x == 30 and pq.y == 80, "Questie-known vendor: Questie coordinates used")
+    W.units.target, W.units.npc, W.merchantRepair = nil, nil, nil
+    QuestFocusDB.learnedVendors = nil
+    W.MovePlayer(1429, 0.50, 0.55)
+end)
+
 -- Highlight clearing (row state, header clear button, auto clear) and the bank move checkboxes
 test("bags: highlight clearing and bank checkboxes", function()
     local list = _G.QuestFocusBagList
