@@ -172,7 +172,10 @@ Minimize / Restore. The state is saved per character (`NS.CharDB()[key]`: `panel
 `S.MinimizeButton(parent, key, onToggle, { min = desc, restore = desc })`; `S.IsMinimized(key)` reads
 the state, `b.Refresh()` sets the icon. Minimized, the panel shows only the title row and the
 objective lines (no stat boxes, nearby, route or footer; its height fits the content); the city list
-shows only its header with the count.
+shows only its header with the count (icon, title, [+], X; Directions hidden) and its width shrinks to
+that header. A width change keeps the frame's top-right corner in place, so the [+] stays under the
+cursor and restoring brings back the full width where it was. The panel keeps its fixed width when
+minimized (the title row with ◀ ▶ and the header icons need it).
 
 **◀ ▶ arrows.** A flat 18×18 button (`S.FlatButton`, like the farm pause / play button) with a gold
 `ChatFrame\\ChatFrameExpandArrow` triangle (12px; mirrored for prev); disabled = faded. Use

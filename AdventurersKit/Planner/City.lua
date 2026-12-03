@@ -7,7 +7,8 @@ local announced, BuildPickups, EstimateQuestTime, FormatTime, NEARBY_RADIUS, qpo
 local CITY_RADIUS, CITY_MAX, CITY_VISIBLE, CITY_ROW_H = 600, 40, 12, 19
 local CITY_W = 500 -- alap; a felhasznalo atmeretezheti (QuestFocusDB.citySize = { w, rows })
 local CITY_MIN_W, CITY_MAX_W, CITY_MIN_ROWS, CITY_MAX_ROWS = 430, 900, 3, 30
-local CITY_MINI_H = 40 -- minimalizalva: csak a fejlec (ikon + cim, Directions, minimalizalas, X)
+local CITY_MINI_H = 40
+local CITY_MINI_W = 150 -- minimalizalt szelesseg alja (a fejlec tartalmahoz igazodik) -- minimalizalva: csak a fejlec (ikon + cim, Directions, minimalizalas, X)
 local function CityW()
     local s = QuestFocusDB and QuestFocusDB.citySize
     return math.max(CITY_MIN_W, math.min(CITY_MAX_W, tonumber(s and s.w) or CITY_W))
@@ -610,12 +611,12 @@ do -- kis lefele nyil a szoveg utan
     b.arrow:SetTexture("Interface\\Buttons\\Arrow-Down-Up")
     b:SetWidth(b:GetWidth() + 12)
 end
--- Minimalizalas: csak a fejlec marad (cim a darabszammal, Directions, X). Karakterenkent
--- mentve (NS.CharDB().cityMin), mint a panelen (NS.Style.MinimizeButton).
+-- Minimalizalas: csak a fejlec marad (ikon, cim a darabszammal, [+], X), a szelesseg is a
+-- fejlechez huzodik ossze. Karakterenkent mentve (NS.CharDB().cityMin), mint a panelen.
 city.minBtn = NS.Style.MinimizeButton(city, "cityMin", function()
     if NS.RefreshCityList then NS.RefreshCityList() end
 end, {
-    min = L["Shrinks the list to its header (title with the number of quests, Directions)."],
+    min = L["Shrinks the list to its header (title with the number of quests)."],
     restore = L["Shows the whole list again."],
 })
 city.minBtn:SetPoint("RIGHT", cClose, "LEFT", -4, 0)
@@ -640,9 +641,20 @@ elseif city.SetMinResize then
     city:SetMaxResize(CITY_MAX_W, 900)
 end
 -- szelesseg fuggo elemek (sorok, gorgeto) - atmeretezes kozben elo frissites
+-- Szelesseg csere a jobb felso sarok helyben tartasaval: a [+]/X a kurzor alatt marad,
+-- minimalizalas / visszaallitas nem ugraltatja a keretet (a huzas utani pozicio marad).
+function city.SetWidthKeepCorner(w)
+    if math.abs((city:GetWidth() or 0) - w) < 0.5 then return end
+    local r, t = city:GetRight(), city:GetTop()
+    if r and t then
+        city:ClearAllPoints()
+        city:SetPoint("TOPRIGHT", UIParent, "BOTTOMLEFT", r, t)
+    end
+    city:SetWidth(w)
+end
 function city.ApplyWidth(w)
     w = w or CityW()
-    if not city.sizing then city:SetWidth(w) end
+    if not city.sizing then city.SetWidthKeepCorner(w) end
     cContent:SetWidth(w - 48)
     for _, r in ipairs(cityRows) do r:SetWidth(w - 48) end
     for _, r in ipairs(needRows) do r:SetWidth(w - 28) end
@@ -900,13 +912,17 @@ local function RefreshCityList()
     city.sep:SetShown(not mini)
     city.hideBtn:SetShown(not mini)
     grip:SetShown(not mini)
+    city.guideBtn:SetShown(not mini)
     if mini then
         for _, r in ipairs(needRows) do r:Hide() end
         cScroll:Hide()
         city.empty:Hide()
         city.foot:Hide()
         city.dungeonBtn:Hide()
+        menu:Hide()
         city:SetHeight(CITY_MINI_H)
+        -- szelesseg: ikon (12+20+6) + cim + 10 res + [+] (16) + 4 + X (24) + 8
+        city.SetWidthKeepCorner(math.floor(math.max(CITY_MINI_W, city.title:GetStringWidth() + 100) + 0.5))
     end
     if not city:IsShown() and (city.forced or (town and AutoOpen() and not city.closedHere)) then city:Show() end
 end
