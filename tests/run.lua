@@ -1586,6 +1586,64 @@ test("buffs: paladin Blessing row counts only your own blessing", function()
     QuestFocusDB.classSeen.c_blessing = nil
 end)
 
+-- Flying (Planner\Travel.lua): flight masters learned at the taxi map, long trips suggest flying
+-- with the arrow on the flight master first, back on the real target after landing.
+test("travel: learned flight masters, fly to the city, arrow back after landing", function()
+    local c = NS.CharDB()
+    local savedNodes, savedHearth = rawget(c, "taxiNodes"), QuestFocusDB.hearth
+    c.taxiNodes, QuestFocusDB.hearth = nil, nil
+    local liveTaxi = C_TaxiMap.GetAllTaxiNodes
+    -- at the Goldshire flight master: the taxi map gives the continent's nodes (1415, 0..1)
+    C_TaxiMap.GetAllTaxiNodes = function()
+        return {
+            { name = "Goldshire, Elwynn", state = 0, position = { x = 0.36, y = 0.36 } },
+            { name = "Stormwind, Elwynn", state = 1, position = { x = 0.29, y = 0.17 } },
+            { name = "Sentinel Hill, Westfall", state = 2, position = { x = 0.15, y = 0.45 } },
+        }
+    end
+    W.units.npc = { name = "Thor" }
+    W.MovePlayer(1429, 0.88, 0.88) -- right at the Goldshire node
+    W.Fire("TAXIMAP_OPENED")
+    W.units.npc = nil
+    C_TaxiMap.GetAllTaxiNodes = liveTaxi -- away from the flight master the client gives nothing
+    local nodes = rawget(c, "taxiNodes")
+    check(nodes and nodes["Goldshire, Elwynn"] and nodes["Goldshire, Elwynn"].npc == "Thor", "flight master learned with its NPC")
+    check(nodes and nodes["Sentinel Hill, Westfall"] and nodes["Sentinel Hill, Westfall"].known == false, "unknown node saved as unknown")
+    -- far trip to Stormwind (~8000 yd): fly, from the saved nodes
+    W.MovePlayer(1429, 0.90, 0.90)
+    local sw = { map = 1453, x = 80, y = 38, wc = 0, wx = 11600, wy = 6760 }
+    local r = NS.TravelAdvice(sw)
+    eq(r and r.best, "fly", "long trip: fly")
+    eq(r and r.fly and r.fly.to, "Stormwind, Elwynn", "fly to Stormwind")
+    eq(r and r.fly and r.fly.npc, "Thor", "from the learned flight master")
+    check(r and r.walk and r.walk > 8000 / 7, "long walk gets the detour factor")
+    -- short trip: walking wins
+    local near = { wc = 0, wx = 14500 + 200, wy = 14500 }
+    eq(NS.TravelAdvice(near).best, "walk", "short trip: walk")
+    -- the advice moves the arrow to the flight master, the real target is kept
+    NS.SetWaypoint(sw, "Highlord Bolvar Fordragon")
+    W.chat = {}
+    W.Advance(2)
+    eq(NS.state.waypoint and NS.state.waypoint.title, "Thor", "arrow on the flight master")
+    check(NS.state.flyDest and NS.state.flyDest.title == "Highlord Bolvar Fordragon", "real target kept")
+    local said = table.concat(W.chat, "\n")
+    check(contains(said, "Fly to Stormwind, Elwynn") and contains(said, "flight master Thor"), "chat says fly + flight master: " .. said)
+    -- flight, landing: the arrow goes back
+    W.player.onTaxi = true
+    W.Advance(2)
+    W.player.onTaxi = false
+    W.MovePlayer(1453, 0.30, 0.40)
+    W.Advance(2)
+    eq(NS.state.waypoint and NS.state.waypoint.title, "Highlord Bolvar Fordragon", "after landing: arrow on the real target")
+    eq(NS.state.flyDest, nil, "fly leg over")
+    -- target next to a flight path not learned yet: said so
+    W.MovePlayer(1429, 0.90, 0.90)
+    r = NS.TravelAdvice({ wc = 0, wx = 6050, wy = 18000 })
+    eq(r and r.flyUnknown, "Sentinel Hill, Westfall", "unknown flight path near the target")
+    NS.C.ClearWaypoint()
+    c.taxiNodes, QuestFocusDB.hearth = savedNodes, savedHearth
+    W.Advance(2)
+end)
 test("TomTom is optional", function()
     W.Advance(1)
     NS.SelectQuest(101, "Wolves Across the Border", false, true) -- no TomTom: own arrow / map pin

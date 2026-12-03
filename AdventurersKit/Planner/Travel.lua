@@ -11,6 +11,8 @@ local FormatTime, Nearest, state = P.FormatTime, P.Nearest, P.state
 -- bindolaskor (az innkeepernel allsz) es HS-elés utan erkezeskor elmentjuk a poziciot.
 ---------------------------------------------------------------------------
 local HS_ITEM, HS_CAST, FLY_SPEED = 6948, 10, 25 -- repules: legvonalban ~25 yd/mp (kerulokkel)
+local WALK_DETOUR_FROM, WALK_DETOUR = 1000, 1.3  -- ennel hosszabb gyaloglas: kerulo szorzo
+local LONG_TRIP = 150                            -- mp: ennel hosszabb utnal a repules kozeli dontetlenben is nyer
 
 -- Futasi sebesseg. Combatban a GetUnitSpeed "secret" erteket ad (nem szabad szamolni vele),
 -- ezert csak combaton kivul olvassuk, kozben az utolso jo ertek marad.
@@ -57,7 +59,9 @@ local function ContinentMap()
     end
 end
 
-local function KnownTaxiNodes()
+-- A kliens repulopontjai a kontinensen (C_TaxiMap). all: az ismeretleneket is (known = false).
+-- { name, known, map, x, y (0-100), wc, wx, wy }
+local function LiveTaxiNodes(all)
     if not (C_TaxiMap and C_TaxiMap.GetAllTaxiNodes) then return {} end
     local cont = ContinentMap()
     if not cont then return {} end
@@ -66,13 +70,98 @@ local function KnownTaxiNodes()
     local out = {}
     for _, n in ipairs(nodes) do
         local known = n.state == nil or n.state == 0 or n.state == 1 -- Current / Reachable
-        if known and n.position then
+        local name = n.name
+        if NS.IsSecret(name) or type(name) ~= "string" then name = nil end
+        if name and (known or all) and n.position then
             local px, py = n.position.x or n.position[1], n.position.y or n.position[2]
             local wc, wx, wy = NS.WorldPos(cont, px, py)
-            if wc and wx then out[#out + 1] = { name = n.name, wc = wc, wx = wx, wy = wy } end
+            if wc and wx then
+                out[#out + 1] = { name = name, known = known, current = n.state == 0, map = cont,
+                    x = px * 100, y = py * 100, wc = wc, wx = wx, wy = wy }
+            end
         end
     end
     return out
+end
+
+-- Tanult repulopontok (karakterenkent: NS.CharDB().taxiNodes[nev]). A taxi terkep csak a
+-- repulomesternel nyitva adja a pontokat, ezert TAXIMAP_OPENED-kor elmentjuk oket; a mostani
+-- pontot (ahol allsz) a jatekos helyevel es a repulomester nevevel.
+local function SavedTaxi()
+    local c = NS.CharDB and NS.CharDB()
+    if not (c and QuestFocusDB) then return {} end
+    local t = rawget(c, "taxiNodes")
+    if type(t) ~= "table" then
+        t = {}
+        c.taxiNodes = t
+    end
+    return t
+end
+
+local function LearnTaxi()
+    local db = SavedTaxi()
+    local live = LiveTaxiNodes(true)
+    local current
+    for _, n in ipairs(live) do
+        local old = db[n.name]
+        if n.current then current = n.name end
+        n.npc, n.current = old and old.npc, nil
+        if old and old.exact then
+            -- a sajat (melletted mert) pozicio pontosabb a terkep pontnal
+            n.map, n.x, n.y, n.wc, n.wx, n.wy, n.exact = old.map, old.x, old.y, old.wc, old.wx, old.wy, true
+        end
+        db[n.name] = n
+    end
+    -- a repulomester, akinel allsz (npc unit), es a helyed
+    local npc = NS.SafeUnitName and NS.SafeUnitName("npc")
+    local map = C_Map.GetBestMapForUnit("player")
+    local pos = map and C_Map.GetPlayerMapPosition(map, "player")
+    local wc, wx, wy = NS.PlayerWorldPos()
+    if not current then
+        local sub = GetSubZoneText and GetSubZoneText()
+        if NS.IsSecret(sub) or sub == "" then sub = nil end
+        current = sub or npc
+    end
+    if current and pos and wc then
+        local x, y = pos:GetXY()
+        local n = db[current] or { name = current }
+        n.known, n.exact, n.npc = true, true, npc or n.npc
+        n.map, n.x, n.y, n.wc, n.wx, n.wy = map, x * 100, y * 100, wc, wx, wy
+        db[current] = n
+    end
+    NS.Debug("route", "taxi map opened: %d nodes from the client, here: %s (%s)", #live, tostring(current), tostring(npc))
+end
+
+-- Ismert repulopontok: a kliens (ha most adja), kulonben a tanultak
+local function KnownTaxiNodes()
+    local live = LiveTaxiNodes(false)
+    if #live > 0 then
+        -- a tanult repulomester nev / pontos hely
+        local db = SavedTaxi()
+        for _, n in ipairs(live) do
+            local s = db[n.name]
+            if s then n.npc = s.npc; if s.exact then n.map, n.x, n.y, n.wc, n.wx, n.wy = s.map, s.x, s.y, s.wc, s.wx, s.wy end end
+        end
+        return live
+    end
+    local out = {}
+    for _, n in pairs(SavedTaxi()) do
+        if type(n) == "table" and n.known and n.wc and n.wx then out[#out + 1] = n end
+    end
+    table.sort(out, function(a, b) return tostring(a.name) < tostring(b.name) end)
+    return out
+end
+
+-- Az ismeretlen (meg nem tanult) repulopont a cel kozeleben, ha nincs ismert kozelebb
+local function UnknownTaxiNear(dest, knownDist)
+    local best, bd
+    for _, n in pairs(SavedTaxi()) do
+        if type(n) == "table" and n.known == false and n.wc == dest.wc and n.wx then
+            local d = math.sqrt((n.wx - dest.wx) ^ 2 + (n.wy - dest.wy) ^ 2)
+            if not bd or d < bd then best, bd = n, d end
+        end
+    end
+    if best and bd <= 800 and (not knownDist or bd < knownDist) then return best end
 end
 
 local function Dist(ax, ay, bx, by) return math.sqrt((ax - bx) ^ 2 + (ay - by) ^ 2) end
@@ -277,7 +366,8 @@ local function TravelAdvice(dest)
     local r = {}
     if dest.wc == pc then
         r.dist = Dist(px, py, dest.wx, dest.wy)
-        r.walk = r.dist / speed
+        -- hosszu ut (zonakon at): legvonalban nem lehet menni (hegyek, utak), ~30%-kal tobb
+        r.walk = r.dist / speed * (r.dist > WALK_DETOUR_FROM and WALK_DETOUR or 1)
     end
     r.best, r.bestTime = "walk", r.walk
     -- Hearthstone
@@ -301,8 +391,18 @@ local function TravelAdvice(dest)
         end
         if a and b and a ~= b then
             local t = ad / speed + Dist(a.wx, a.wy, b.wx, b.wy) / FLY_SPEED + 20 + bd / speed
-            r.fly = { time = t, from = a.name, to = b.name }
-            if not r.bestTime or t < r.bestTime * 0.7 - 30 then r.best, r.bestTime = "fly", t end
+            r.fly = { time = t, from = a.name, to = b.name, node = a, npc = a.npc, fmDist = ad }
+            -- rovid utnal a joval gyorsabb nyer; hosszu (zonakon at) utnal a repules mar akkor is,
+            -- ha legfeljebb ~20%-kal lassabb a becsult gyaloglasnal
+            local long = r.walk and r.walk > LONG_TRIP and r.best == "walk"
+            if not r.bestTime or t < r.bestTime * 0.7 - 30 or (long and t <= r.walk * 1.2) then
+                r.best, r.bestTime = "fly", t
+            end
+        end
+        -- a cel melletti repulopont meg nincs meg (ott meg nem jartal)
+        if r.walk and r.walk > LONG_TRIP then
+            local u = UnknownTaxiNear(dest, bd)
+            if u then r.flyUnknown = u.name end
         end
     end
     -- Hajo / zeppelin / villamos (masik kontinensre is)
@@ -347,11 +447,40 @@ local function BestWayText(r)
 end
 NS.BestWayText = BestWayText
 
+-- Repules: a nyil eloszor a repulomesterre mutat (state.flyDest = az igazi cel), leszallas
+-- utan (UnitOnTaxi igazrol hamisra) vissza az igazi celra.
+local function StartFlyLeg(w, r)
+    local fm = r.fly and r.fly.node
+    if not (fm and fm.map and fm.x and NS.SetWaypoint) then return end
+    local dest = {}
+    for k, v in pairs(w) do dest[k] = v end
+    NS.SetWaypoint(fm, fm.npc or fm.name)
+    if state.waypoint then
+        state.waypoint.flyLeg = true
+        state.flyDest = dest
+    end
+    NS.Debug("route", "fly leg: arrow to the flight master %s (%s), then %s", tostring(fm.npc), tostring(fm.name), tostring(dest.title))
+end
+
+local function EndFlyLeg(why)
+    local d = state.flyDest
+    state.flyDest = nil
+    if not (d and NS.SetWaypoint) then return end
+    NS.SetWaypoint(d, d.title)
+    if state.waypoint then
+        for _, k in ipairs({ "auto", "spawn", "objIndex", "obj", "detour" }) do state.waypoint[k] = d[k] end
+    end
+    NS.Debug("route", "fly leg over (%s): arrow back to %s", tostring(why), tostring(d.title))
+end
+NS.EndFlyLeg = EndFlyLeg
+
 -- Egyszer szolunk markerenkent, ha HS / repules joval gyorsabb
 local lastAdviceKey
 local function AdviseTravel()
     local w = state.waypoint
-    if not (w and w.wx) or InCombatLockdown() then return end
+    -- a repulomesterre mutato nyil sajat; ha a marker kozben mashova kerult, a repules ervenytelen
+    if state.flyDest and not (w and w.flyLeg) then state.flyDest = nil end
+    if not (w and w.wx) or w.flyLeg or InCombatLockdown() or (UnitOnTaxi and UnitOnTaxi("player")) then return end
     local key = ("%d:%d"):format(w.wx, w.wy)
     if key == lastAdviceKey then return end
     local r = TravelAdvice(w)
@@ -368,11 +497,16 @@ local function AdviseTravel()
             FormatTime(r.hs.time), r.walk and FormatTime(r.walk) or "?",
             r.hs.cd > 0 and (L[" - cooldown %s"]):format(FormatTime(r.hs.cd)) or "")
     elseif r.best == "fly" then
-        NS.Print(L["Faster: |cff33ff99fly|r %s -> %s (~%s instead of ~%s on foot)"], r.fly.from or "?", r.fly.to or "?",
-            FormatTime(r.fly.time), r.walk and FormatTime(r.walk) or "?")
+        NS.Print(L["|cff33ff99Fly to %s|r - flight master %s, %d yd (~%s instead of ~%s on foot)"], r.fly.to or "?",
+            r.fly.npc or r.fly.from or "?", math.floor((r.fly.fmDist or 0) + 0.5), FormatTime(r.fly.time),
+            r.walk and FormatTime(r.walk) or "?")
+        StartFlyLeg(w, r)
     elseif r.best == "boat" then
         NS.Print(L["Faster: |cff33ff99%s|r (~%s%s)"], StepsText(r.boat.steps), FormatTime(r.boat.time),
             r.walk and (L[" instead of ~%s on foot"]):format(FormatTime(r.walk)) or "")
+    end
+    if r.best ~= "fly" and r.flyUnknown then
+        NS.Print(L["Flight path to %s not known yet (you haven't been there)."], r.flyUnknown)
     end
 end
 
@@ -381,8 +515,14 @@ travelEv:RegisterEvent("HEARTHSTONE_BOUND")
 travelEv:RegisterEvent("UNIT_SPELLCAST_SUCCEEDED")
 travelEv:RegisterEvent("PLAYER_ENTERING_WORLD")
 travelEv:RegisterEvent("ZONE_CHANGED_NEW_AREA")
+travelEv:RegisterEvent("TAXIMAP_OPENED")
 local hearthAt
 travelEv:SetScript("OnEvent", function(_, event, unit, _, spellId)
+    if event == "TAXIMAP_OPENED" then
+        local ok, err = pcall(LearnTaxi)
+        if not ok then NS.Debug("route", "taxi learn error: %s", tostring(err)) end
+        return
+    end
     if event == "HEARTHSTONE_BOUND" then
         C_Timer.After(1, SaveHearth)
     elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
@@ -394,11 +534,15 @@ travelEv:SetScript("OnEvent", function(_, event, unit, _, spellId)
 end)
 
 -- A marker letetelet figyeljuk (SetWaypoint utan): 1 mp-enkent nezzuk, uj-e
-local adviceElapsed = 0
+local adviceElapsed, wasOnTaxi = 0, false
 travelEv:SetScript("OnUpdate", function(_, dt)
     adviceElapsed = adviceElapsed + dt
     if adviceElapsed < 1 then return end
     adviceElapsed = 0
+    -- leszallas: a nyil vissza az igazi celra
+    local onTaxi = UnitOnTaxi and UnitOnTaxi("player") and true or false
+    if wasOnTaxi and not onTaxi and state.flyDest then EndFlyLeg("landed") end
+    wasOnTaxi = onTaxi
     AdviseTravel()
 end)
 

@@ -406,14 +406,17 @@ NS.DebugSnapshot("route", function(out)
             tostring(s.qid or "-"), math.floor(s.dist or 0), s.deferred and " skipped" or "",
             (not s.done and s.objs and NS.QuestEta and NS.QuestEta(s.objs)) and (" ETA " .. NS.QuestEta(s.objs)) or "")
     end
-    local w = state.waypoint
+    local w = state.flyDest or state.waypoint -- repulesnel az igazi cel (a nyil a repulomesteren)
     local r = w and w.wx and NS.TravelAdvice and NS.TravelAdvice(w)
     if r then
         local FT = P.FormatTime
         out[#out + 1] = ("Travel to the marker (%s): best %s | walk %s | hs %s | fly %s | boat %s"):format(tostring(w.title),
-            tostring(r.best), r.walk and FT(r.walk) or "-", r.hs and FT(r.hs.time) or "-",
-            r.fly and (FT(r.fly.time) .. " " .. tostring(r.fly.from) .. " > " .. tostring(r.fly.to)) or "-",
+            tostring(r.best), r.walk and FT(r.walk) or "-",
+            r.hs and (FT(r.hs.time) .. ((r.hs.cd or 0) > 0 and " (HS on cooldown)" or "")) or "-",
+            r.fly and (FT(r.fly.time) .. " " .. tostring(r.fly.from) .. " > " .. tostring(r.fly.to)) or
+                (r.flyUnknown and ("- (flight path to " .. tostring(r.flyUnknown) .. " not known)") or "-"),
             r.boat and FT(r.boat.time) or "-")
+        if state.flyDest then out[#out + 1] = "Fly leg: arrow on the flight master " .. tostring(state.waypoint and state.waypoint.title) end
     else
         out[#out + 1] = "Travel to the marker: -"
     end

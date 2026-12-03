@@ -749,7 +749,7 @@ local function UpdateStats()
     -- Leadas modban: tavolsag / utazasi ido / legjobb mod (gyalog, HS, repules) a leado NPC-ig
     if state.isComplete then
         b[1].label:SetText(L["DISTANCE"]); b[2].label:SetText(L["TRAVEL"]); b[3].label:SetText(L["BEST WAY"])
-        local dest = state.waypoint
+        local dest = state.flyDest or state.waypoint -- repulesnel az igazi cel (Planner\Travel.lua)
         if not dest and objs[1] and objs[1].turnIn then dest = FindNearest(objs[1].sources) end
         local r = dest and NS.TravelAdvice and NS.TravelAdvice(dest)
         b[1].value:SetText(r and r.dist and ("%d yd"):format(r.dist) or "-")
