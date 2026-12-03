@@ -19,9 +19,15 @@ local function ScheduleRefresh()
         local title, done = FindQuestInLog(state.questId)
         if not title then
             -- Leadva vagy abandon: marker es kijeloles torlese
-            local old = state.title
+            local old, oldQid = state.title, state.questId
             ClearQuest()
-            Print(L["|cffffff00%s|r left the quest log, marker removed."], old or "Quest")
+            -- a fokusz a kovetkezo utvonal-allomasra lep (automatikus, nem kattintas)
+            local moved = NS.AutoFocusNext and NS.AutoFocusNext(oldQid)
+            if moved then
+                Print(L["|cffffff00%s|r left the quest log, next quest: |cffffff00%s|r."], old or "Quest", state.title or "?")
+            else
+                Print(L["|cffffff00%s|r left the quest log, marker removed."], old or "Quest")
+            end
             return
         end
         local becameComplete = done and not state.isComplete

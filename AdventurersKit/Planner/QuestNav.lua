@@ -187,6 +187,36 @@ NS.NextQuest = function()
     Select(s.qid, s.title, s.done) -- az OnFocusEnter feloldja, ha atugrott volt
 end
 
+-- Leadas / abandon utan (Core\Events.lua): a fokusz automatikusan a kovetkezo allomasra
+-- (mint a kovetkezo nyil, de semmit nem ugrik at). Nem kattintas: a marker automatikus.
+-- Visszaadja, hogy valtott-e.
+NS.AutoFocusNext = function(oldQid)
+    if state.questId then return false end -- kozben mar valasztottal
+    if NS.FarmViewing and NS.FarmViewing() then return false end
+    if NS.PrepActive and NS.PrepActive() then return false end
+    Prune()
+    local route = {}
+    for _, r in ipairs(Route()) do
+        if not r.farm and r.qid and r.qid ~= oldQid and NS.FindQuestInLog(r.qid) then route[#route + 1] = r end
+    end
+    local s = NextStop(route)
+    if not s then
+        NS.Debug("quest", "auto focus after %s: no other quest on the route", tostring(oldQid))
+        return false
+    end
+    NS.Debug("quest", "auto focus after %s left the log: next stop %s (%s)", tostring(oldQid), tostring(s.qid), tostring(s.title))
+    local title, done = NS.FindQuestInLog(s.qid)
+    local ok, err = pcall(NS.SelectQuest, s.qid, title or s.title, done, false)
+    if not ok then
+        local h = geterrorhandler and geterrorhandler()
+        if h then h(err) end
+        return false
+    end
+    if state.questId ~= s.qid then return false end
+    if NS.C.MarkObjective then NS.C.MarkObjective(state.objIndex, nil, true) end
+    return true
+end
+
 NS.PrevQuest = function()
     local qid, title, done = PeekBack()
     if not qid then

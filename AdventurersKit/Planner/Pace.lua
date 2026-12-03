@@ -173,6 +173,8 @@ local function EtaSeconds(o)
     if not o or o.completed or o.turnIn or not o.qo then return end
     local c, n = tonumber(o.qo.Collected), tonumber(o.qo.Needed)
     if not (c and n) or n <= c then return end
+    -- egyetlen boss / targy (0/1): nincs mibol tempot szamolni (a PACE is "-")
+    if n <= 1 then return end
     local remaining = n - c
     -- 1) a sajat haladasod ezen az objective-en (legpontosabb)
     local per, _, since = nil, nil, nil
@@ -204,11 +206,25 @@ local function FmtSec(s)
 end
 
 -- PACE doboz: a kijelolt quest elso hatralevo objective-jenek tempoja (keresessel egyutt)
+-- Csak ott kill tempo, ahol az objective tenyleg kill (vagy mob dropja ismert drop rate-tel);
+-- egyetlen boss / targy (0/1), vagy nem mobbol eso targy (pl. leadando cloth): "-".
+-- A TIME LEFT (EtaSeconds) ugyanezt koveti.
 NS.PaceText = function(objectives)
     for _, o in ipairs(objectives or {}) do
         if not o.completed and not o.turnIn and o.qo then
             local per = o.qid and ObjPace(ObjKey(o.qid, o.qo))
             if per then return FmtSec(per) .. " / " .. L["each"] end
+            local n = tonumber(o.qo.Needed) or 0
+            if n <= 1 then return "-" end
+            local t = o.qo.Type
+            if t == "item" then
+                local rate = BestDropRate(o)
+                if not rate then return "-" end
+                local kp = MobPace(o) or KillPace()
+                return "~" .. FmtSec(kp * 100 / math.min(rate, 100)) .. " / " .. L["item"]
+            elseif t ~= "monster" and t ~= "killcredit" then
+                return "-"
+            end
             per = MobPace(o)
             if per then return FmtSec(per) .. " / " .. L["kill"] end
             break

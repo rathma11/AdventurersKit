@@ -1414,6 +1414,55 @@ test("turn-in far, nearby objectives first (automatic marker only)", function()
     eq(NS.state.waypoint and NS.state.waypoint.title, "Marshal McBride", "manual focus: turn-in marker kept")
     eq(NS.state.waypoint and NS.state.waypoint.detour, nil, "manual focus: no detour")
 end)
+-- The focused quest is turned in / removed: focus moves to the next route stop on its own
+-- (Core\Events.lua -> Planner\QuestNav.lua AutoFocusNext), not to the empty panel.
+test("turn-in of the focused quest: automatic focus on the next route stop", function()
+    Q.SetLog({ { qid = 100 }, { qid = 101 }, { qid = 102 }, { qid = 103, complete = true } })
+    NS.ClearDeferredQuests()
+    W.PlaceNear(1429, 0.60, 0.60, 20) -- Prowler (quest 101) is the nearest stop
+    W.Advance(1)
+    NS.SelectQuest(103, "Report to Goldshire", true, true)
+    eq(NS.state.questId, 103, "turn-in quest focused")
+    W.Advance(1)
+    Q.SetLog({ { qid = 100 }, { qid = 101 }, { qid = 102 } }) -- turned in
+    W.Fire("QUEST_TURNED_IN", 103, 0, 0)
+    W.Fire("QUEST_REMOVED", 103)
+    W.Advance(2)
+    eq(NS.state.questId, 101, "focus moved to route stop 1")
+    check(NS.state.objectives and #NS.state.objectives > 0, "objectives of the new focus are there")
+    -- abandon works the same way; nothing left on the route: empty panel as before
+    Q.SetLog({})
+    W.Fire("QUEST_REMOVED", 101)
+    W.Advance(2)
+    eq(NS.state.questId, nil, "no other quest: no focus")
+    Q.SetLog({ { qid = 100 }, { qid = 101 }, { qid = 102 }, { qid = 103, complete = true } })
+    W.Advance(1)
+end)
+
+-- PACE / TIME LEFT only where a kill pace makes sense (Planner\Pace.lua)
+test("pace box: kills and mob drops only, not 0/1 or non-mob items", function()
+    local npc = { { isNpc = true, id = 1001, name = "Kobold Vermin" } }
+    local cloth = { { qid = 100, completed = false, itemId = 4338, sources = {},
+        qo = { Type = "item", Id = 4338, Collected = 17, Needed = 20 } } }
+    eq(NS.PaceText(cloth), "-", "item not dropped by a mob (cloth hand-in): no kill pace")
+    eq(NS.QuestEta(cloth), nil, "...and no time left either")
+    local head = { { qid = 100, completed = false, itemId = 9999, sources = npc,
+        qo = { Type = "item", Id = 9999, Collected = 0, Needed = 1 } } }
+    eq(NS.PaceText(head), "-", "0/1 boss item: no pace")
+    eq(NS.QuestEta(head), nil, "0/1 boss item: no time left")
+    local boss = { { qid = 100, completed = false, sources = npc, qo = { Type = "monster", Id = 1001, Collected = 0, Needed = 1 } } }
+    eq(NS.PaceText(boss), "-", "0/1 kill: no pace")
+    local drop = { { qid = 100, completed = false, itemId = 9998, sources = npc,
+        qo = { Type = "item", Id = 9998, Collected = 0, Needed = 8 } } }
+    local d = NS.PaceText(drop)
+    check(contains(d, "/ item") and d:sub(1, 1) == "~", "mob drop with a drop rate: ~time per item: " .. tostring(d))
+    check(NS.QuestEta(drop) ~= nil, "mob drop: time left")
+    local obj = { { qid = 100, completed = false, sources = {}, qo = { Type = "object", Id = 5, Collected = 1, Needed = 5 } } }
+    eq(NS.PaceText(obj), "-", "object objective: no kill pace")
+    local kills = { { qid = 100, completed = false, sources = npc, qo = { Type = "monster", Id = 1001, Collected = 2, Needed = 10 } } }
+    local k = NS.PaceText(kills)
+    check(k ~= "-" and (contains(k, "kill") or contains(k, "no data")), "kill objective keeps the kill pace: " .. tostring(k))
+end)
 test("TomTom is optional", function()
     W.Advance(1)
     NS.SelectQuest(101, "Wolves Across the Border", false, true) -- no TomTom: own arrow / map pin
