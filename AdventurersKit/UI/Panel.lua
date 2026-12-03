@@ -509,6 +509,13 @@ local function FooterText()
         local t = NS.Escort.FooterText()
         if t then return t .. (distTxt and (" - " .. distTxt) or "") end
     end
+    -- a fokusz celja messze, egy masik quest leadasa / objective-je itt van (Core\Selection.lua)
+    local det = NS.CurrentDetour and NS.CurrentDetour()
+    if det and det.kind == "turnin" then
+        local _, d = FindNearest(det.sources or {})
+        return (L["Turn in %s first - %s %s"]):format(det.title or "?", det.name or "?",
+            ("|cff99ccff%d yd|r"):format(d or det.dist or 0))
+    end
     if objs[1] and objs[1].turnIn then
         -- A leado NPC neve mar ott van az objective sorban: itt csak hogy mit csinal a macro
         local _, d = FindNearest(objs[1].sources)
@@ -551,6 +558,9 @@ local function FooterText()
         return (L["|cff33ff99Target:|r %s"]):format(NS.SafeUnitName(u) or "?") .. (objTxt and (" - " .. objTxt) or "")
     elseif InCombatLockdown() then
         return L["In combat: targeting by name"]
+    end
+    if det and det.kind == "obj" then
+        return (L["Nearby objectives first: %s (%d yd)"]):format(det.title or "?", det.dist or 0)
     end
     if objTxt then return L["No mob nearby"] .. " - " .. objTxt end
     return L["No mob nearby"] .. (distTxt and (L[" - marker: "] .. distTxt) or "")

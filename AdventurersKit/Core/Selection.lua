@@ -51,7 +51,7 @@ local function SelectQuest(questId, title, isComplete, mark)
         NS.Debug("quest", "focus %s -> %s (%s)%s%s", tostring(state.questId), tostring(questId), tostring(title),
             isComplete and ", turn-in" or "", mark and ", by click" or ", automatic")
     end
-    if changed then state.extra = nil end -- a ticker 3 mp-en belul ujraszamolja
+    if changed then state.extra, state.nearTurnIns = nil, nil end -- a ticker 3 mp-en belul ujraszamolja
     -- elozmeny a "vissza" nyilnak (Planner\QuestNav.lua): a quest, amirol most ellepsz
     if changed and hadQuest and NS.OnFocusLeave then pcall(NS.OnFocusLeave, state.questId) end
     state.questId = questId
@@ -94,6 +94,7 @@ end
 -- DETOUR_RATIO-szor kozelebb van, eloszor az a cel. Visszaadja a kozeli bejegyzest (state.extra
 -- eleme) vagy nil-t. A leadas akkor jon, ha azok keszek, vagy elmentel a kozelukbol.
 local DETOUR_MIN, DETOUR_RATIO = 100, 3
+local NEAR_MAX = 100 -- objective fokusznal: a kozeli cel legfeljebb ennyire lehet
 local function TurnInDetour(turnInDist, extra)
     local e = extra and extra[1]
     if not (e and e.dist) then return end
@@ -102,39 +103,97 @@ local function TurnInDetour(turnInDist, extra)
 end
 NS.TurnInDetour = TurnInDetour
 
--- A fokuszalt quest leadasa es a kozeli objective-ek: melyik kozeli bejegyzes elozi a leadast (vagy nil)
+-- A quest log tobbi leadhato questje, aminek a leado NPC-je 'radius' yardon belul van
+-- (legkozelebbi elol): { qid, title, dist, sources, name }
+local function NearbyTurnIns(exclude, radius)
+    local out = {}
+    for i = 1, C.NumLogEntries() do
+        local title, isHeader, qid, done = GetLogEntry(i)
+        if not isHeader and qid and qid ~= exclude and done then
+            local q = GetQuestieQuest(qid)
+            local objs = q and CollectTargets(q, true)
+            local ti = objs and objs[1] and objs[1].turnIn and objs[1]
+            if ti then
+                local p, d = FindNearest(ti.sources)
+                if p and d and d <= radius then
+                    out[#out + 1] = { kind = "turnin", qid = qid, title = title, dist = d, sources = ti.sources, name = p.name }
+                end
+            end
+        end
+    end
+    table.sort(out, function(a, b) return a.dist < b.dist end)
+    return out
+end
+NS.NearbyTurnIns = NearbyTurnIns
+
+-- A fokuszalt quest automatikus celja (leadas vagy a hatralevo objective-ek) messze van, es egy
+-- masik quest leadasa / hatralevo objective-je joval kozelebb: elobb az. Visszaad egy bejegyzest
+-- { kind = "turnin"|"obj", qid, title, dist, ... } vagy nil-t. A kozeli leadas elozi a kozeli
+-- objective-eket. (Leado fokusznal a kozeli objective a regi szabaly: TurnInDetour.)
 local function CurrentDetour()
     local objs = state.objectives
-    local ti = state.isComplete and state.objIndex == nil and objs and objs[1] and objs[1].turnIn and objs[1]
-    if not ti or state.escort then return end
-    local _, d = FindNearest(ti.sources)
-    return TurnInDetour(d, state.extra)
+    if not objs or state.objIndex ~= nil or state.escort then return end
+    local ti = state.isComplete and objs[1] and objs[1].turnIn and objs[1]
+    local sources = {}
+    if ti then
+        sources = ti.sources
+    else
+        for _, o in ipairs(objs) do
+            if not o.completed and not o.turnIn then
+                for _, s in ipairs(o.sources or {}) do sources[#sources + 1] = s end
+            end
+        end
+    end
+    if #sources == 0 then return end
+    local _, focusDist = FindNearest(sources)
+    focusDist = focusDist or math.huge -- masik kontinens / ismeretlen: messze
+    if focusDist <= DETOUR_MIN then return end
+    -- 1) kozeli leadas
+    local t = state.nearTurnIns and state.nearTurnIns[1]
+    if t and t.dist <= NEAR_MAX and t.dist * DETOUR_RATIO <= focusDist then return t end
+    -- 2) kozeli objective-ek
+    local e = state.extra and state.extra[1]
+    if not (e and e.dist) then return end
+    if ti then
+        if TurnInDetour(focusDist ~= math.huge and focusDist or nil, state.extra) then e.kind = "obj" return e end
+        return
+    end
+    if e.dist <= NEAR_MAX and e.dist * DETOUR_RATIO <= focusDist then e.kind = "obj" return e end
 end
 NS.CurrentDetour = CurrentDetour
 
--- A marker atallitasa a kozeli objective-ekre / vissza a leadasra. Csak automatikusan lerakott
--- markert mozgatunk: a kattintassal valasztott quest / objective / marker marad.
+-- A marker atallitasa a kozeli leadasra / objective-ekre, majd vissza a fokuszra. Csak
+-- automatikusan lerakott markert mozgatunk: a kattintassal valasztott quest / objective / marker marad.
 local function DetourMarker()
     local w = state.waypoint
     if not (w and (w.auto or w.detour)) then return end
     local e = CurrentDetour()
     if e then
-        if w.detour == e.qid then return end
-        local npcs = {}
-        for _, s in ipairs(e.obj and e.obj.sources or {}) do if s.isNpc then npcs[#npcs + 1] = s end end
-        local p, d = FindNearest(npcs)
+        if w.detour == e.qid and w.detourKind == e.kind then return end
+        local list = {}
+        if e.kind == "turnin" then
+            list = e.sources or {}
+        else
+            for _, s in ipairs(e.obj and e.obj.sources or {}) do if s.isNpc then list[#list + 1] = s end end
+        end
+        local p, d = FindNearest(list)
         if not p then return end
-        NS.Debug("marker", "turn-in far, nearby objectives first: %s (%s, %d yd)", tostring(e.title), tostring(e.desc), d or 0)
+        if e.kind == "turnin" then
+            NS.Debug("marker", "focus target far, nearby turn-in first: %s (%s, %d yd)", tostring(e.title), tostring(p.name), d or 0)
+            Print(L["Turn in |cffffff00%s|r first - %s %d yd."], e.title or "?", p.name or "?", d or e.dist or 0)
+        else
+            NS.Debug("marker", "%s far, nearby objectives first: %s (%s, %d yd)", state.isComplete and "turn-in" or "focus target",
+                tostring(e.title), tostring(e.desc), d or 0)
+            Print(L["Nearby objectives first: |cffffff00%s|r (%d yd), then the turn-in."], e.title or "?", d or e.dist or 0)
+        end
         SetWaypoint(p, p.name or e.desc)
-        if state.waypoint then state.waypoint.detour = e.qid end
-        Print(L["Nearby objectives first: |cffffff00%s|r (%d yd), then the turn-in."], e.title or "?", d or e.dist or 0)
+        if state.waypoint then state.waypoint.detour, state.waypoint.detourKind = e.qid, e.kind end
     elseif w.detour then
-        NS.Debug("marker", "nearby objectives done / left behind: back to the turn-in")
-        Print(L["Marker back to the turn-in NPC."])
+        NS.Debug("marker", "nearby turn-in / objectives done or left behind: back to the focused quest")
+        Print(state.isComplete and L["Marker back to the turn-in NPC."] or L["Marker back to the focused quest."])
         MarkObjective(nil, nil, true)
     end
 end
-
 local extraTicker = CreateFrame("Frame")
 local extraElapsed, lastExtraKey, sinceFull, lastGen, lastQid = 0, nil, 0, -1, nil
 extraTicker:SetScript("OnUpdate", function(_, dt)
@@ -160,6 +219,10 @@ extraTicker:SetScript("OnUpdate", function(_, dt)
     local key = tostring(state.questId) .. "|" .. far .. "|"
     for _, e in ipairs(list) do key = key .. e.qid .. ":" .. tostring(e.desc) .. ";" end
     state.extra = list
+    -- kozeli leado questek (a kerulohoz: CurrentDetour)
+    local tok, tl = pcall(NearbyTurnIns, state.questId, NEAR_MAX)
+    state.nearTurnIns = tok and tl or nil
+    if state.nearTurnIns then for _, x in ipairs(state.nearTurnIns) do key = key .. "t" .. x.qid .. ";" end end
     if key ~= lastExtraKey then
         lastExtraKey = key
         UpdateMacro()

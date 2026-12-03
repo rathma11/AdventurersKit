@@ -468,7 +468,7 @@ local function EndFlyLeg(why)
     if not (d and NS.SetWaypoint) then return end
     NS.SetWaypoint(d, d.title)
     if state.waypoint then
-        for _, k in ipairs({ "auto", "spawn", "objIndex", "obj", "detour" }) do state.waypoint[k] = d[k] end
+        for _, k in ipairs({ "auto", "spawn", "objIndex", "obj", "detour", "detourKind" }) do state.waypoint[k] = d[k] end
     end
     NS.Debug("route", "fly leg over (%s): arrow back to %s", tostring(why), tostring(d.title))
 end

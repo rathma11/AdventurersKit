@@ -1644,6 +1644,42 @@ test("travel: learned flight masters, fly to the city, arrow back after landing"
     c.taxiNodes, QuestFocusDB.hearth = savedNodes, savedHearth
     W.Advance(2)
 end)
+-- The other way round: the focused quest's target is far, another quest's turn-in is right here:
+-- the automatic marker goes to that turn-in first, then back (Core\Selection.lua CurrentDetour).
+test("focus target far, nearby turn-in first (automatic marker only)", function()
+    Q.SetLog({ { qid = 100 }, { qid = 101 }, { qid = 102 }, { qid = 103, complete = true } })
+    W.PlaceNear(1429, 0.48, 0.42, 20) -- Marshal McBride (turn-in of 103) 20 yd, Kobold Worker (102) ~700 yd
+    NS.state.pick = nil
+    W.Advance(1)
+    NS.SelectQuest(101, "Wolves Across the Border", false, true)
+    W.Advance(1)
+    NS.SelectQuest(102, "Investigate Echo Ridge", false, false) -- automatic focus (e.g. on accept)
+    eq(NS.state.waypoint and NS.state.waypoint.title, "Kobold Worker", "automatic: the focus target first")
+    W.Advance(4)
+    local e = NS.CurrentDetour()
+    eq(e and e.kind, "turnin", "nearby turn-in wins")
+    eq(e and e.qid, 103, "the ready quest")
+    eq(NS.state.waypoint and NS.state.waypoint.title, "Marshal McBride", "marker on the turn-in NPC")
+    eq(NS.state.waypoint and NS.state.waypoint.detourKind, "turnin", "flagged as a turn-in detour")
+    W.Advance(1)
+    check(contains(NS.panel.footer:GetText(), "Turn in Report to Goldshire first - Marshal McBride"),
+        "footer says so: " .. tostring(NS.panel.footer:GetText()))
+    -- turned in: back to the focus target
+    Q.SetLog({ { qid = 100 }, { qid = 101 }, { qid = 102 } })
+    W.Fire("QUEST_TURNED_IN", 103, 0, 0)
+    W.Fire("QUEST_REMOVED", 103)
+    W.Advance(4)
+    eq(NS.CurrentDetour(), nil, "nothing to detour to")
+    eq(NS.state.waypoint and NS.state.waypoint.title, "Kobold Worker", "marker back on the focus target")
+    -- manual focus: the marker stays
+    Q.SetLog({ { qid = 100 }, { qid = 101 }, { qid = 102 }, { qid = 103, complete = true } })
+    W.Advance(1)
+    NS.SelectQuest(101, "Wolves Across the Border", false, true)
+    W.Advance(1)
+    NS.SelectQuest(102, "Investigate Echo Ridge", false, true)
+    W.Advance(4)
+    eq(NS.state.waypoint and NS.state.waypoint.title, "Kobold Worker", "manual focus: no detour")
+end)
 test("TomTom is optional", function()
     W.Advance(1)
     NS.SelectQuest(101, "Wolves Across the Border", false, true) -- no TomTom: own arrow / map pin
