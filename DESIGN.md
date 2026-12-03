@@ -174,8 +174,10 @@ the state, `b.Refresh()` sets the icon. Minimized, the panel shows only the titl
 objective lines (no stat boxes, nearby, route or footer; its height fits the content); the city list
 shows only its header with the count.
 
-**◀ ▶ arrows.** `Interface\\Buttons\\UI-SpellbookIcon-PrevPage` / `-NextPage` with `-Up`, `-Down`,
-`-Disabled`, hover `UI-Common-MouseHilight` (ADD), 18px. Use `S.ArrowButton(parent, "prev" | "next")`.
+**◀ ▶ arrows.** A flat 18×18 button (`S.FlatButton`, like the farm pause / play button) with a gold
+`ChatFrame\\ChatFrameExpandArrow` triangle (12px; mirrored for prev); disabled = faded. Use
+`S.ArrowButton(parent, "prev" | "next")`. In a header, put them in a fixed slot anchored to the frame's
+right edge, never to the end of a title: the title gets a fixed width and is cut, so the buttons never move.
 The buff reminder's choose-another arrow is `ChatFrame\\ChatFrameExpandArrow`, 12×22.
 
 **Thin gold scrollbar.** `NS.AttachScrollBar(scrollFrame, onScroll)` (`UI\Panel.lua`), or

@@ -463,6 +463,60 @@ test("minimize: quest panel and city list, per character", function()
     NS.ToggleCityList()
 end)
 
+-- header buttons (prev / next arrows, map, clear focus): fixed size and a fixed slot at the panel's right
+-- edge, never anchored to the title's end. Same anchors and sizes for short / long titles, turn-in vs
+-- objective state, minimized and the farm view; the title has a fixed width (long names are cut).
+test("panel header: arrows keep their size and place", function()
+    local panel = NS.panel
+    local btns = { prev = panel.prevBtn, next = panel.nextBtn, map = panel.mapBtn, clear = panel.clearBtn }
+    local function snap()
+        local t = {}
+        for k, b in pairs(btns) do
+            local p = (b.__pts or {})[1] or {}
+            check(#(b.__pts or {}) == 1, k .. ": exactly one anchor")
+            check(p[2] ~= panel.title, k .. ": not anchored to the title")
+            t[k] = table.concat({ tostring(b:GetWidth()), tostring(b:GetHeight()), tostring(p[1]),
+                tostring(p[2]), tostring(p[3]), tostring(p[4]), tostring(p[5]) }, "|")
+        end
+        return t
+    end
+    local function same(a, b, what)
+        for k in pairs(btns) do eq(b[k], a[k], what .. ": " .. k .. " unchanged") end
+    end
+    W.Advance(1)
+    NS.SelectQuest(100, "Kobold", false, true)
+    NS.Panel_Update()
+    eq(panel.prevBtn:GetWidth(), 18, "arrow is 18 px wide")
+    eq(panel.prevBtn:GetHeight(), 18, "arrow is 18 px tall")
+    eq(panel.nextBtn:GetWidth(), panel.prevBtn:GetWidth(), "both arrows the same size")
+    check(panel.prevBtn:IsShown() and panel.nextBtn:IsShown(), "arrows shown in quest view")
+    local base, titleW = snap(), panel.title:GetWidth()
+    NS.SelectQuest(100, "Kobold Camp Cleanup and a Very Long Quest Name That Does Not Fit", false, true)
+    NS.Panel_Update()
+    same(base, snap(), "long title")
+    eq(panel.title:GetWidth(), titleW, "title width does not follow the text")
+    NS.SelectQuest(100, "Kobold Camp Cleanup", true, true)
+    NS.Panel_Update()
+    same(base, snap(), "ready to turn in")
+    panel.minBtn:GetScript("OnClick")(panel.minBtn)
+    same(base, snap(), "minimized")
+    panel.minBtn:GetScript("OnClick")(panel.minBtn)
+    if NS.Farm then
+        SlashCmdList.QUESTFOCUS("farm start")
+        NS.Panel_Update()
+        check(NS.Farm.Viewing(), "farm view shown")
+        same(base, snap(), "farm view")
+        local pb = NS.Farm.pauseBtn
+        if pb then
+            eq(pb:GetWidth(), panel.nextBtn:GetWidth(), "pause button as wide as the arrows")
+            eq(pb:GetHeight(), panel.nextBtn:GetHeight(), "pause button as tall as the arrows")
+        end
+        SlashCmdList.QUESTFOCUS("farm stop")
+    end
+    NS.SelectQuest(100, "Kobold Camp Cleanup", false, true)
+    NS.Panel_Update()
+end)
+
 -- zone focus is per character: an alt must not inherit the main's focus (its hidden tracked list) or settings
 test("zone focus: per character, old account-wide values migrated once", function()
     local db, c = QuestFocusDB, NS.CharDB()

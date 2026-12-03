@@ -157,15 +157,12 @@ local function MapButton(parent, size)
     b:SetScript("OnLeave", function() GameTooltip:Hide() end)
     return b
 end
--- Elozo / kovetkezo quest nyilak (Planner\QuestNav.lua) a quest neve utan, a terkep elott
+-- Elozo / kovetkezo quest nyilak (Planner\QuestNav.lua). A cimsor gombjai fix helyen vannak a
+-- panel jobb szelen (nyilak, terkep, fokusz torles), nem a cim vegen: igy a cim hosszatol, a
+-- leadas / objective allapottol es a minimalizalt modtol fuggetlenul mindig ugyanott, ugyanakkorak.
+-- A cim fix szelessegu, a hosszu nev levagodik (SetWordWrap false).
 local function NavButton(dir)
-    local b = CreateFrame("Button", nil, panel)
-    b:SetSize(18, 18)
-    local base = "Interface\\Buttons\\UI-SpellbookIcon-" .. (dir == "next" and "NextPage" or "PrevPage")
-    b:SetNormalTexture(base .. "-Up")
-    b:SetPushedTexture(base .. "-Down")
-    b:SetDisabledTexture(base .. "-Disabled")
-    b:SetHighlightTexture("Interface\\Buttons\\UI-Common-MouseHilight", "ADD")
+    local b = NS.Style.ArrowButton(panel, dir)
     b:SetScript("OnClick", function()
         local fn = dir == "next" and NS.NextQuest or NS.PrevQuest
         if fn then fn() end
@@ -176,15 +173,25 @@ local function NavButton(dir)
     return b
 end
 local prevBtn, nextBtn = NavButton("prev"), NavButton("next")
-prevBtn:SetPoint("LEFT", panel.title, "RIGHT", 4, 0)
-nextBtn:SetPoint("LEFT", prevBtn, "RIGHT", 0, 0)
 panel.prevBtn, panel.nextBtn = prevBtn, nextBtn
 local mapBtn = MapButton(panel, 15)
-mapBtn:SetPoint("LEFT", nextBtn, "RIGHT", 4, 0)
 mapBtn:Hide()
--- a fokusz torles a terkep gomb utan, kozvetlenul a quest neve vegen
-clearBtn:ClearAllPoints()
-clearBtn:SetPoint("LEFT", mapBtn, "RIGHT", 4, 0)
+-- Jobbrol balra: fokusz torles | terkep | kovetkezo | elozo. Csak a fokusz torles horgonya
+-- fugg a betumerettol (a cimsor kozepe), a tobbi hozza igazodik.
+local HDR_RIGHT = 12
+local HDR_SLOT_W = 16 + 4 + 15 + 4 + 18 + 2 + 18 -- a gombok osszesen (a cim ennyivel rovidebb)
+NS.HDR_SLOT_W = HDR_SLOT_W
+nextBtn:SetPoint("RIGHT", mapBtn, "LEFT", -4, 0)
+prevBtn:SetPoint("RIGHT", nextBtn, "LEFT", -2, 0)
+mapBtn:SetPoint("RIGHT", clearBtn, "LEFT", -4, 0)
+local function PlaceHeaderButtons()
+    -- a cim sor kozepe: a cim teteje (-12 - HEAD) alatt a betu magassaganak fele
+    local fs = FontSize and FontSize() or 10
+    clearBtn:ClearAllPoints()
+    clearBtn:SetPoint("RIGHT", panel, "TOPRIGHT", -HDR_RIGHT, -12 - HEAD - math.floor((fs + 2) / 2 + 0.5))
+end
+PlaceHeaderButtons()
+NS.PlaceHeaderButtons = PlaceHeaderButtons
 mapBtn:SetScript("OnClick", function() if NS.ShowObjectiveOnMap then NS.ShowObjectiveOnMap(state.objIndex) end end)
 mapBtn:SetScript("OnEnter", function(self)
     NS.Style.Tip.Simple(self, "ANCHOR_BOTTOMLEFT", L["Show on map"], L["Opens the world map on the quest's target (the selected objective, or the remaining ones) and puts the marker there."])
@@ -961,8 +968,9 @@ local function Panel_Update()
         panel.title:ClearAllPoints()
         panel.title:SetPoint("TOPLEFT", iconFrame, "TOPRIGHT", 8, -1)
         panel.title:SetText(L["Farm session"])
-        panel.title:SetWidth(PW() - 100)
-        panel.title:SetWidth(math.min(math.ceil(panel.title:GetStringWidth()) + 2, PW() - 100))
+        PlaceHeaderButtons()
+        -- a nyilak (+ a szunet gomb a terkep helyen) fix helyen, a cim elottuk vegodik le
+        panel.title:SetWidth(PW() - 49 - HDR_RIGHT - HDR_SLOT_W - 6)
         local y = PanelChrome("farm", L["FARM SESSION"])
         F.UpdatePanelStats(panel)
         local rh = RowH()
@@ -989,12 +997,10 @@ local function Panel_Update()
     local prepMode = not state.questId and NS.PrepActive and NS.PrepActive() and NS.ShowPrep and true or false
     if not prepMode and NS.HidePrep then NS.HidePrep() end
     clearBtn:SetShown(state.questId ~= nil or prepMode)
-    clearBtn:ClearAllPoints()
+    PlaceHeaderButtons() -- fix hely a jobb szelen (a betumeret valtozhatott)
     if prepMode then
-        clearBtn:SetPoint("LEFT", panel.title, "RIGHT", 4, 0)
         mapBtn:Hide(); prevBtn:Hide(); nextBtn:Hide()
     else
-        clearBtn:SetPoint("LEFT", mapBtn, "RIGHT", 4, 0)
         if state.questId then mapBtn:Show(); prevBtn:Show(); nextBtn:Show() end
     end
     -- cimsor: quest modban nincs ikon elol (a cim a bal szelen kezdodik), a terkep es a
@@ -1030,10 +1036,9 @@ local function Panel_Update()
     end
     if NS.HideSuggestions then NS.HideSuggestions() end
     panel.title:SetText(state.title or ("Quest " .. state.questId))
-    -- a cim csak olyan szeles, mint a szoveg (max. a panel - a gombok helye: elozo / kovetkezo
-    -- nyil, terkep, fokusz torles), igy a gombok a nev vegere kerulnek
-    panel.title:SetWidth(PW() - 28 - 84)
-    panel.title:SetWidth(math.min(math.ceil(panel.title:GetStringWidth()) + 2, PW() - 28 - 84))
+    -- a cim fix szeles (a panel - a jobb oldali gombok helye); a hosszu nev levagodik, a gombok
+    -- nem mozognak
+    panel.title:SetWidth(PW() - 14 - HDR_RIGHT - HDR_SLOT_W - 6)
     if prevBtn.SetEnabled and NS.HasQuestHistory then prevBtn:SetEnabled(NS.HasQuestHistory()) end
     panel.icon:SetTexture("Interface\\Icons\\" .. NS.MacroIconName(state.isComplete and "turnin" or "hunt"))
     local objs = state.objectives or {}

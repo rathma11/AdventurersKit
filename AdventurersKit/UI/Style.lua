@@ -510,14 +510,20 @@ function S.IconButton(parent, icon, title, desc, onClick, size)
 end
 
 -- Elozo / kovetkezo nyil (konyv lapozo), 18px. dir: "prev" vagy "next"
+-- Lapos 18px gomb (mint a farm szunet / folytatas gombja), benne arany haromszog. Fix meret:
+-- nem a spellbook lapozo texturaja (az a sajat kereteben mas-mas meretunek latszott).
+-- Tiltva halvany (a gomb maga intezi: OnDisable / OnEnable).
+S.ARROW_BTN = 18
 function S.ArrowButton(parent, dir)
-    local b = CreateFrame("Button", nil, parent)
-    b:SetSize(18, 18)
-    local base = "Interface\\Buttons\\UI-SpellbookIcon-" .. (dir == "next" and "NextPage" or "PrevPage")
-    b:SetNormalTexture(base .. "-Up")
-    b:SetPushedTexture(base .. "-Down")
-    b:SetDisabledTexture(base .. "-Disabled")
-    b:SetHighlightTexture("Interface\\Buttons\\UI-Common-MouseHilight", "ADD")
+    local b = S.FlatButton(parent, "", S.ARROW_BTN, S.ARROW_BTN)
+    b.arrow = b:CreateTexture(nil, "ARTWORK")
+    b.arrow:SetTexture("Interface\\ChatFrame\\ChatFrameExpandArrow")
+    b.arrow:SetSize(12, 12)
+    b.arrow:SetPoint("CENTER", dir == "next" and 1 or -1, 0)
+    if dir ~= "next" then b.arrow:SetTexCoord(1, 0, 0, 1) end -- tukrozve: balra mutat
+    b.arrow:SetVertexColor(1, 0.82, 0)
+    b:SetScript("OnDisable", function(self) self.arrow:SetDesaturated(true); self.arrow:SetAlpha(0.35) end)
+    b:SetScript("OnEnable", function(self) self.arrow:SetDesaturated(false); self.arrow:SetAlpha(1) end)
     b:SetScript("OnLeave", function() GameTooltip:Hide() end)
     return b
 end
