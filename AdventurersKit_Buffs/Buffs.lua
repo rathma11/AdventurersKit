@@ -402,6 +402,11 @@ local function ReadAuras()
             local mine = AuraMine(src, name)
             local a = { duration = tonumber(duration) or 0, expires = tonumber(expires) or 0, count = tonumber(count) or 0,
                         index = i, spellId = tonumber(spellId), name = name, mine = mine }
+            if not mine then
+                -- ki tette rad (pl. a masik paladin neve a blessing sorhoz); secret: nincs nev
+                local okN, who = pcall(function() return type(src) == "string" and UnitName(src) or nil end)
+                if okN and type(who) == "string" then a.from = who end
+            end
             out[name] = a
             if tonumber(spellId) then byId[tonumber(spellId)] = a end
         end
@@ -490,12 +495,9 @@ local function Remaining(slot, itemId, auras)
     if slot.isClass then
         for _, name in ipairs(slot.spells) do
             local a = auras[name]
-            -- blessing: egy masik paladin MAS blessingje nem a tied (pl. rajtad Might, te Kingset
-            -- teszel mellé); ha ugyanaz, amit te tennel fel, az szamit (ketszer nem lehet rajtad)
-            if a and slot.key == "c_blessing" and a.mine == false then
-                local mineSpell = SlotSpellRef and SlotSpellRef(slot)
-                if not mineSpell or name:gsub("^Greater ", "") ~= mineSpell then a = nil end
-            end
+            -- blessing: csak a sajatod szamit (barmelyik fajta); egy masik paladin blessingje nem.
+            -- Ha a masik ugyanazt tette rad, amit te tennel, az Action egy masikat ajanl (BlessingAlt).
+            if a and slot.key == "c_blessing" and a.mine ~= true then a = nil end
             if a then
                 -- megjegyezzuk, melyiket hasznalod (ezt tesszuk fel legkozelebb)
                 QuestFocusDB.classSeen = QuestFocusDB.classSeen or {}
@@ -682,8 +684,26 @@ local function Action(slot)
     end
     if slot.isClass then
         local name = SlotSpell(slot)
-        if name then return { kind = "spell", name = name } end
-        return
+        if not name then return end
+        if slot.key == "c_blessing" then
+            -- mas paladin blessingjei rajtad (alap nev -> ki tette): ugyanazt nem erdemes,
+            -- felulirnad (classicban egy fajtabol egy lehet rajtad); helyette egy masik, amit ismersz
+            local covered = {}
+            for n, au in pairs(HelpfulAuras()) do
+                if au.mine ~= true and CLASS_SPELL_SET[n] and n:find("Blessing of", 1, true) then
+                    covered[(n:gsub("^Greater ", ""))] = au.from or "?"
+                end
+            end
+            if covered[name] then
+                for _, c in ipairs(slot.cast) do
+                    if not covered[c] and SpellKnown(c) then
+                        return { kind = "spell", name = c, covered = name, coveredBy = covered[name] }
+                    end
+                end
+                return { kind = "spell", name = name, covered = name, coveredBy = covered[name] }
+            end
+        end
+        return { kind = "spell", name = name }
     end
     local id = FindItem(slot)
     if id and GetItemCount(id) > 0 then return { kind = "item", id = id } end
@@ -694,10 +714,24 @@ local function Action(slot)
     end
 end
 
+-- tests\run.lua: barmelyik class slotja (a teszt karakter warrior), Action / Remaining
+NS.BuffsTestHooks = {
+    Action = Action,
+    Remaining = function(slot) return Remaining(slot, nil, HelpfulAuras()) end,
+    ClassSlot = function(class, key)
+        for _, s in ipairs(CLASS_BUFFS[class] or {}) do
+            if s.key == key then s.names, s.isClass = s.names or {}, true return s end
+        end
+    end,
+}
+
 local function ActionIcon(a)
     if a.kind == "spell" then return SpellIconOf(a.name) end
     return GetItemIcon(a.id)
 end
+
+-- "Blessing of Kings" -> "Kings" (a blessing sor szovegehez)
+local function BlessingShort(n) return (n:gsub("^Greater ", ""):gsub("^Blessing of ", "")) end
 
 local function ActionName(a, slot)
     if a.kind == "spell" then return a.name end
@@ -770,6 +804,7 @@ NS.BuffDebugLines = function()
         local left, stacks = Remaining(slot, id, auras)
         local what = a and (a.kind == "spell" and a.name or (GetItemInfo(a.id) or ("item " .. a.id)))
             or (id and ((GetItemInfo(id) or ("item " .. id)) .. " (0 in bags)")) or "-"
+        if a and a.covered then what = ("%s (%s from %s)"):format(what, a.covered, tostring(a.coveredBy)) end
         local learned = id and DB().buffLearn[id]
         if learned and QuestFocusDB.buffLearnId[id] then learned = ("%s (%s)"):format(learned, QuestFocusDB.buffLearnId[id]) end
         out[#out + 1] = ("  %s: %s | buff: %s | left: %s%s%s%s"):format(slot.label, what,
@@ -1284,7 +1319,7 @@ local function UpdateAlert(auras)
         if a and not dismissed[slot.key]
             and (not left or (left ~= math.huge and left < limit) or short) then
             need[#need + 1] = { slot = slot, action = a, left = left, stacks = stacks }
-            key = key .. slot.key .. tostring(a.id or a.name) .. ";"
+            key = key .. slot.key .. tostring(a.id or a.name) .. tostring(a.coveredBy or "") .. ";"
         elseif not a and slot.key == "food" and not left and not NS.BuffSlotOff("food") then
             -- nincs XP kaja a taskaban: csak szolunk, gomb nelkul
             need[#need + 1] = { slot = slot, left = nil, info = L["no XP food in your bags - buy some at a vendor, or cook one if you can"] }
@@ -1434,6 +1469,13 @@ local function UpdateAlert(auras)
                 .. StackText(n.slot, n.stacks)
             -- itemnel: mennyi van meg (1 = az utolso, sarga)
             local have = cnt and ((cnt <= 1 and " |cffffd100x%d|r" or " |cffd0d0d0x%d|r"):format(cnt)) or ""
+            if n.action.covered then
+                -- blessing: a masik paladine van rajtad, a tied nincs; mast ajanlunk
+                name = n.action.name ~= n.action.covered
+                    and (L["%s is from %s - cast %s"]):format(BlessingShort(n.action.covered), n.action.coveredBy,
+                        BlessingShort(n.action.name))
+                    or (L["%s from %s - yours missing"]):format(BlessingShort(n.action.covered), n.action.coveredBy)
+            end
             alertRows[i].text:SetText(("|cffffd100%s|r  %s  |cff808080%s|r%s"):format(n.slot.label, state, name, have))
         end
     end

@@ -1537,6 +1537,55 @@ test("ground quest objects: spawns learned from loot, nearest unlooted crate", f
     W.Advance(1)
     NS.SelectQuest(101, "Wolves Across the Border", false, true)
 end)
+test("buffs: paladin Blessing row counts only your own blessing", function()
+    local H = NS.BuffsTestHooks
+    check(H ~= nil, "Buffs exports BuffsTestHooks")
+    if not H then return end
+    local slot = H.ClassSlot("PALADIN", "c_blessing")
+    check(slot ~= nil, "paladin blessing slot")
+    if not slot then return end
+    local c = NS.CharDB()
+    c.classPref = c.classPref or {}
+    local savePref = c.classPref.c_blessing
+    c.classPref.c_blessing = "Blessing of Kings"
+    W.units.party1 = { name = "Holyfriend", hostile = false }
+    local T = W.time + 600
+    local function set(auras) W.player.auras = auras; W.Advance(1) end
+    -- another paladin's Kings: not yours, the row stays and suggests another blessing
+    set({ { name = "Blessing of Kings", spellId = 20217, duration = 600, expires = T, source = "party1" } })
+    eq(H.Remaining(slot), nil, "other paladin's Kings: yours missing")
+    local a = H.Action(slot)
+    eq(a and a.name, "Blessing of Might", "suggests a different blessing")
+    eq(a and a.covered, "Blessing of Kings", "Kings covered")
+    eq(a and a.coveredBy, "Holyfriend", "by the other paladin")
+    -- Greater Blessing of Kings from someone else: same
+    set({ { name = "Greater Blessing of Kings", spellId = 25898, duration = 1800, expires = T, source = "party1" } })
+    eq(H.Remaining(slot), nil, "other paladin's Greater Kings: yours missing")
+    a = H.Action(slot)
+    eq(a and a.name, "Blessing of Might", "Greater Kings covers Kings too")
+    -- source unknown (nil / secret): a class buff isn't counted as yours
+    set({ { name = "Blessing of Kings", spellId = 20217, duration = 600, expires = T, noSource = true } })
+    eq(H.Remaining(slot), nil, "Kings, unknown source: not yours")
+    -- another paladin's Might, nothing of yours: cast your Kings, no note
+    set({ { name = "Blessing of Might", spellId = 19740, duration = 600, expires = T, source = "party1" } })
+    a = H.Action(slot)
+    eq(a and a.name, "Blessing of Kings", "different type from the other: your Kings")
+    eq(a and a.covered, nil, "nothing covered")
+    -- your own blessing (any type) hides the row
+    set({ { name = "Blessing of Kings", spellId = 20217, duration = 600, expires = T, source = "party1" },
+          { name = "Blessing of Might", spellId = 19740, duration = 600, expires = T, source = "player" } })
+    local left = H.Remaining(slot)
+    check(left and left > 0, "own Might up: row satisfied")
+    set({ { name = "Greater Blessing of Wisdom", spellId = 25894, duration = 1800, expires = T, source = "player" } })
+    left = H.Remaining(slot)
+    check(left and left > 0, "own Greater Wisdom up: row satisfied")
+    set({})
+    W.units.party1 = nil
+    c.classPref.c_blessing = savePref
+    QuestFocusDB.classSeen = QuestFocusDB.classSeen or {}
+    QuestFocusDB.classSeen.c_blessing = nil
+end)
+
 test("TomTom is optional", function()
     W.Advance(1)
     NS.SelectQuest(101, "Wolves Across the Border", false, true) -- no TomTom: own arrow / map pin
