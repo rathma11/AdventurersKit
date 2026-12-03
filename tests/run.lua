@@ -1680,6 +1680,30 @@ test("focus target far, nearby turn-in first (automatic marker only)", function(
     W.Advance(4)
     eq(NS.state.waypoint and NS.state.waypoint.title, "Kobold Worker", "manual focus: no detour")
 end)
+-- Accepting a quest is not a click: the game / Questie selecting the new quest must not take the
+-- focus (Core\Selection.lua InstallHooks).
+test("quest accept does not take the focus", function()
+    Q.SetLog({ { qid = 100 }, { qid = 101 }, { qid = 102 }, { qid = 103, complete = true } })
+    W.Advance(3)
+    NS.SelectQuest(103, "Report to Goldshire", true, false)
+    eq(NS.state.questId, 103, "turn-in focus")
+    Q.Quest({ id = 4170, name = "Admiral Lamora", objectives = { Q.KillObjective(1003, 1) }, finisher = 900, starter = 900 })
+    Q.SetLog({ { qid = 100 }, { qid = 101 }, { qid = 102 }, { qid = 103, complete = true }, { qid = 4170 } })
+    -- the client selects the new quest, before and after QUEST_ACCEPTED
+    QuestLog_SetSelection(5)
+    W.Fire("QUEST_ACCEPTED", 5, 104)
+    C_QuestLog.SetSelectedQuest(4170)
+    W.Advance(1)
+    eq(NS.state.questId, 103, "focus stays after accepting a quest")
+    -- later, selecting it yourself still works
+    W.Advance(3)
+    C_QuestLog.SetSelectedQuest(4170)
+    W.Advance(1)
+    eq(NS.state.questId, 4170, "a later selection moves the focus")
+    Q.SetLog({ { qid = 100 }, { qid = 101 }, { qid = 102 }, { qid = 103, complete = true } })
+    W.Advance(1)
+    NS.SelectQuest(101, "Wolves Across the Border", false, true)
+end)
 test("TomTom is optional", function()
     W.Advance(1)
     NS.SelectQuest(101, "Wolves Across the Border", false, true) -- no TomTom: own arrow / map pin

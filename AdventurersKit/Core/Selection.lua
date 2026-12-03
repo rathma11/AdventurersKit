@@ -301,6 +301,20 @@ end
 
 local function InstallHooks()
     local clickHooked = false
+    -- Quest felvetelkor a jatek (es a Questie) maga kijeloli / koveti az uj questet: ez nem a te
+    -- kattintasod, a fokusz maradjon (pl. a kozeli leadason). A kijeloles-hookok ezert egy
+    -- pillanatot varnak (a QUEST_ACCEPTED johet utana is), es a felvetel utani 2 mp-ben kimaradnak.
+    local acceptedAt = -100
+    local function Accepting() return GetTime() - acceptedAt < 2 end
+    local function SelectUnlessAccept(why, fn)
+        C_Timer.After(0.1, function()
+            if Accepting() then
+                NS.Debug("quest", "%s ignored: quest accepted just now (not a click)", why)
+                return
+            end
+            fn()
+        end)
+    end
 
     -- Kattintas a quest log egy soran -> marker + macro
     if type(QuestLogTitleButton_OnClick) == "function" then
@@ -316,7 +330,9 @@ local function InstallHooks()
         hooksecurefunc("QuestLog_SetSelection", function(index)
             local _, isHeader, questId = GetLogEntry(index or 0)
             if isHeader or not questId then return end
-            if questId ~= state.questId then SelectByLogIndex(index, not clickHooked) end
+            if questId ~= state.questId then
+                SelectUnlessAccept("quest log selection", function() SelectByLogIndex(index, not clickHooked) end)
+            end
         end)
     end
 
@@ -324,20 +340,21 @@ local function InstallHooks()
     if C_QuestLog and type(C_QuestLog.SetSelectedQuest) == "function" then
         hooksecurefunc(C_QuestLog, "SetSelectedQuest", function(questId)
             if not questId or questId == 0 then return end
-            local title, done = FindQuestInLog(questId)
-            SelectQuest(questId, title, done, true)
+            SelectUnlessAccept("selected quest", function()
+                local title, done = FindQuestInLog(questId)
+                SelectQuest(questId, title, done, true)
+            end)
         end)
     end
 
     -- Kovetes (track pipa a quest logban / terkep melletti listaban, shift-klikk): a frissen
     -- kovetett quest lesz a fokuszban, a nyil oda kerul. Quest felvetelkor az automatikus
     -- kovetes (Questie / jatek) nem valt fokuszt (2 mp-en belul a QUEST_ACCEPTED utan).
-    local acceptedAt = 0
     local acc = CreateFrame("Frame")
     acc:RegisterEvent("QUEST_ACCEPTED")
     acc:SetScript("OnEvent", function() acceptedAt = GetTime() end)
     local function OnTracked(questId, index)
-        if GetTime() - acceptedAt < 2 or InCombatLockdown() then return end
+        if Accepting() or InCombatLockdown() then return end
         -- a zona fokusz (Core\ZoneFocus.lua) maga kovet / enged el questeket: az nem kattintas
         if NS.trackSuppressUntil and GetTime() < NS.trackSuppressUntil then return end
         if index then
