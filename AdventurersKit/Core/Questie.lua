@@ -176,6 +176,18 @@ local function CollectTargets(quest, isComplete)
                 end
             end
 
+            -- Tanult foldi objectek (Core\LootSpawns.lua): ahonnan mar lootoltad ezt az itemet
+            -- (WoW: Forever-only ladak, amiket a Questie nem ismer)
+            if entry.itemId and NS.LearnedObjectSources then
+                for _, s in ipairs(NS.LearnedObjectSources(entry.itemId)) do
+                    local key = "o" .. tostring(s.id)
+                    if not seen[key] then
+                        seen[key] = true
+                        entry.sources[#entry.sources + 1] = s
+                    end
+                end
+            end
+
             -- Tartalek: ha a Questie meg nem toltotte ki a spawnList-et
             if #entry.sources == 0 and o.Type == "monster" and o.Id then
                 local npc = GetNPC(o.Id)

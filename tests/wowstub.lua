@@ -530,6 +530,19 @@ def("C_SuperTrack", { SetSuperTrackedUserWaypoint = function() end })
 def("C_TaxiMap", { GetAllTaxiNodes = function() return {} end })
 def("C_NamePlate", { GetNamePlates = function() return {} end, GetNamePlateForUnit = function() end })
 
+-- Loot window: W.loot = { { link, name, sources = { guid, ... } }, ... }
+W.loot = {}
+def("GetNumLootItems", function() return #W.loot end)
+def("GetLootSlotLink", function(i) local e = W.loot[i]; return e and e.link end)
+def("GetLootSlotInfo", function(i) local e = W.loot[i]; if e then return 134400, e.name, 1 end end)
+def("GetLootSourceInfo", function(i)
+    local e = W.loot[i]
+    if not e then return end
+    local out = {}
+    for _, g in ipairs(e.sources or {}) do out[#out + 1] = g; out[#out + 1] = 1 end
+    return unpack(out)
+end)
+
 -- Quest log: W.log = { { title, header, qid, complete, level } }
 def("GetNumQuestLogEntries", function()
     local n = 0

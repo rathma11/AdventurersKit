@@ -18,6 +18,7 @@ Core\Init.lua
 Core\Prices.lua
 Core\Questie.lua
 Core\Map.lua
+Core\LootSpawns.lua
 Core\Targeting.lua
 Core\Escort.lua
 UI\Tooltip.lua

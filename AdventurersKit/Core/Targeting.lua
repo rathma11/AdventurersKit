@@ -467,7 +467,7 @@ local function MarkObjective(i, nextSpawn, auto)
     if state.waypoint and auto then state.waypoint.auto = true end
     -- spawn pont (nem leadas, nem vendor): ha odaersz es nincs ott, a kovetkezore lepunk
     if state.waypoint and not isTurnIn and not p.static then
-        state.waypoint.spawn, state.waypoint.objIndex = true, i
+        state.waypoint.spawn, state.waypoint.objIndex, state.waypoint.obj = true, i, p.obj
     end
     if nextSpawn then
         Print(L["Not here right now - next spawn point: |cffffff00%s|r (%d yd)"], p.name or "?", dist or 0)
@@ -510,7 +510,8 @@ hopper:SetScript("OnUpdate", function(_, dt)
     arriveAt = nil
     NS.Debug("marker", "spawn point %s: stood %d s within %d yd, no living %s nameplate -> visited, next spawn",
         tostring(w.title), ARRIVE_T, ARRIVE_R, tostring(w.title))
-    if NS.MarkSpawnVisited then NS.MarkSpawnVisited(w) end
+    -- object pontnal (lada) csak az az egy pont: a mellette levo lada maradjon
+    if NS.MarkSpawnVisited then NS.MarkSpawnVisited(w, w.obj and NS.LOOT_VISIT_R or nil) end
     MarkObjective(w.objIndex, true)
 end)
 

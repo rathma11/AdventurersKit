@@ -534,17 +534,25 @@ local function FooterText()
         end
         return mob .. (npcTxt and (L[" - turn-in "] .. npcTxt) or "")
     end
+    -- foldon levo quest object (lada): a legkozelebbi meg nem lootolt pont (Core\LootSpawns.lua)
+    local objTxt
+    if NS.NearestObjectSpawn then
+        local p, d = NS.NearestObjectSpawn(objs, state.objIndex)
+        if p and d then objTxt = (L["nearest %s: %s"]):format(p.name or "?", ("|cff99ccff%d yd|r"):format(d)) end
+    end
     if (state.macroCount or 0) == 0 then
+        if objTxt then return objTxt end
         return L["No targetable mob (item / object gathering)"] .. (distTxt and (" - " .. distTxt) or "")
     end
     local u = state.pick
     if u == "busy" then
-        return L["|cffff9933Nearby mobs are taken|r (tapped / dead)"]
+        return L["|cffff9933Nearby mobs are taken|r (tapped / dead)"] .. (objTxt and (" - " .. objTxt) or "")
     elseif u and UnitExists(u) then
-        return (L["|cff33ff99Target:|r %s"]):format(NS.SafeUnitName(u) or "?")
+        return (L["|cff33ff99Target:|r %s"]):format(NS.SafeUnitName(u) or "?") .. (objTxt and (" - " .. objTxt) or "")
     elseif InCombatLockdown() then
         return L["In combat: targeting by name"]
     end
+    if objTxt then return L["No mob nearby"] .. " - " .. objTxt end
     return L["No mob nearby"] .. (distTxt and (L[" - marker: "] .. distTxt) or "")
 end
 

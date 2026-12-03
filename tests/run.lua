@@ -1463,6 +1463,80 @@ test("pace box: kills and mob drops only, not 0/1 or non-mob items", function()
     local k = NS.PaceText(kills)
     check(k ~= "-" and (contains(k, "kill") or contains(k, "no data")), "kill objective keeps the kill pace: " .. tostring(k))
 end)
+-- Quest objects on the ground (Core\LootSpawns.lua): spawn points learned from loot when Questie
+-- doesn't know the object (WoW: Forever crates), the marker on the nearest crate not yet looted.
+test("ground quest objects: spawns learned from loot, nearest unlooted crate", function()
+    local saved = QuestFocusDB.learnedObjects
+    QuestFocusDB.learnedObjects = nil
+    Q.Quest({ id = 4160, name = "Rog'mar Supplies", finisher = 900, starter = 900, objectives = { {
+        Type = "item", Id = 78001, Description = "Rog'mar Supply Crate", Needed = 8, Collected = 2, Completed = false,
+        spawnList = {} } } })
+    Q.SetLog({ { qid = 100 }, { qid = 4160 } })
+    NS.ClearSpawnVisited()
+    W.MovePlayer(1429, 0.70, 0.70)
+    W.Advance(1)
+    NS.SelectQuest(4160, "Rog'mar Supplies", false, true)
+    eq(#NS.state.objectives[1].sources, 0, "Questie knows no source for the crate")
+    -- loot a crate: GameObject source -> spawn point learned at the player's spot
+    local crate = "GameObject-0-1-2-3-555001-0000ABCD"
+    W.loot = { { link = "|cffffffff|Hitem:78001::::::::|h[Rog'mar Supply Crate]|h|r", name = "Rog'mar Supply Crate", sources = { crate } } }
+    W.Fire("LOOT_OPENED")
+    local e = QuestFocusDB.learnedObjects and QuestFocusDB.learnedObjects[555001]
+    check(e and e.items[78001] and #e.pts == 1, "spawn point learned for the object and the item")
+    -- the same spot again (within 5 yd): no second point
+    W.MovePlayer(1429, 0.7002, 0.70) -- 1 yd
+    W.Advance(1)
+    W.Fire("LOOT_OPENED")
+    eq(e and #e.pts, 1, "deduplicated within 5 yd")
+    -- a second crate 60 yd away, a third 200 yd away
+    W.MovePlayer(1429, 0.712, 0.70)
+    W.Advance(1)
+    W.Fire("LOOT_OPENED")
+    W.MovePlayer(1429, 0.74, 0.70)
+    W.Advance(1)
+    W.Fire("LOOT_OPENED")
+    eq(e and #e.pts, 3, "three crate spots")
+    W.loot = {}
+    -- secret GUID / mob drop: nothing learned, no error
+    rawset(_G, "issecretvalue", function(v) return v == "SECRET" end)
+    W.loot = { { link = "|Hitem:78001|h", name = "Rog'mar Supply Crate", sources = { "SECRET" } },
+        { link = "|Hitem:78001|h", name = "Rog'mar Supply Crate", sources = { "Creature-0-1-2-3-1001-0000AAAA" } } }
+    W.MovePlayer(1429, 0.80, 0.80)
+    W.Advance(1)
+    W.Fire("LOOT_OPENED")
+    rawset(_G, "issecretvalue", nil)
+    W.loot = {}
+    eq(e and #e.pts, 3, "secret GUID and mob drop: no new point")
+    -- the objective now has the learned crate as a source; the marker goes to the nearest one,
+    -- even right next to it (no "you are in the spawn area" for ground objects)
+    NS.ClearSpawnVisited()
+    W.MovePlayer(1429, 0.706, 0.70) -- 30 yd from the 1st crate, 30 yd from the 2nd
+    NS.C.Refresh(true)
+    local src = NS.state.objectives[1].sources
+    check(src[1] and src[1].id == 555001 and not src[1].isNpc, "learned object source added")
+    W.MovePlayer(1429, 0.702, 0.70) -- 10 yd from the 1st crate
+    W.Advance(1)
+    NS.C.MarkObjective(nil)
+    local w = NS.state.waypoint
+    check(w and math.abs(w.x - 70) < 0.05, "marker on the nearest crate: " .. tostring(w and w.x))
+    W.Advance(1)
+    check(contains(NS.panel.footer:GetText(), "nearest Rog'mar Supply Crate"), "footer names the nearest crate: " .. tostring(NS.panel.footer:GetText()))
+    -- loot it: that crate is skipped, the marker moves to the next one (60 yd)
+    W.MovePlayer(1429, 0.70, 0.70)
+    W.loot = { { link = "|Hitem:78001|h", name = "Rog'mar Supply Crate", sources = { crate } } }
+    W.Advance(1)
+    W.Fire("LOOT_OPENED")
+    W.loot = {}
+    w = NS.state.waypoint
+    check(w and math.abs(w.x - 71.2) < 0.05, "looted crate skipped, marker on the next: " .. tostring(w and w.x))
+    -- PACE: a ground object, not a kill
+    eq(NS.PaceText(NS.state.objectives), "-", "crate objective: no kill pace")
+    NS.ClearSpawnVisited()
+    QuestFocusDB.learnedObjects = saved
+    Q.SetLog({ { qid = 100 }, { qid = 101 }, { qid = 102 }, { qid = 103, complete = true } })
+    W.Advance(1)
+    NS.SelectQuest(101, "Wolves Across the Border", false, true)
+end)
 test("TomTom is optional", function()
     W.Advance(1)
     NS.SelectQuest(101, "Wolves Across the Border", false, true) -- no TomTom: own arrow / map pin
