@@ -497,6 +497,32 @@ function F.UpdatePauseButton(panel, fd)
         pauseBtn:SetPoint("LEFT", panel.title, "RIGHT", 6, 0)
     end
     pauseBtn:Show()
+    F.UpdateStopButton(panel)
+end
+
+-- Stop gomb a szunet gomb utan: ugyanakkora lapos gomb, piros negyzet (a "■" sincs a betukeszletben).
+-- Ugyanaz, mint az ora gomb / /ak farm stop (F.Stop: chat osszegzes + osszegzo ablak). Csak a farm
+-- nezetben latszik, az pedig csak futo (vagy szunetelo) sessionnel van; quest modban rejtve.
+local stopBtn
+function F.UpdateStopButton(panel)
+    if not (panel and S and pauseBtn) then return end
+    if not stopBtn then
+        stopBtn = S.FlatButton(panel, "", 18, 18)
+        stopBtn.square = stopBtn:CreateTexture(nil, "ARTWORK")
+        stopBtn.square:SetColorTexture(S.Tip.BAD[1], S.Tip.BAD[2], S.Tip.BAD[3], 1)
+        stopBtn.square:SetSize(9, 9)
+        stopBtn.square:SetPoint("CENTER", 0, 0)
+        stopBtn:SetScript("OnClick", function() NS.Loud(F.Stop) end)
+        stopBtn:SetScript("OnEnter", function(self)
+            NS.Style.Tip.Simple(self, "ANCHOR_BOTTOMLEFT", L["Stop farm session"],
+                L["Ends the farm session: the summary goes to the chat and the summary window opens. Same as the clock button or /ak farm stop."])
+        end)
+        stopBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        F.stopBtn = stopBtn
+    end
+    stopBtn:ClearAllPoints()
+    stopBtn:SetPoint("LEFT", pauseBtn, "RIGHT", 2, 0)
+    stopBtn:SetShown(F.IsRunning() and true or false)
 end
 
 -- Statisztika dobozok: ido / XP per ora / arany + ertek per ora; csik: XP a szintig
@@ -549,7 +575,7 @@ end
 function F.FooterText()
     local fd = DB()
     if fd and fd.paused then return L["Paused: the timer stands. Click the play button (or /ak farm resume)."] end
-    return L["Hover a row: top items. Stop: the clock button."]
+    return L["Hover a row: top items. Stop: the stop button (or the clock button)."]
 end
 
 -- Arany per ora: aukcios addonnal AH aron (az item max(AH, vendor) aron), kulonben vendor aron.
@@ -721,6 +747,7 @@ function F.HidePanelRows()
     if b2 and b2.qfFarmTip then b2:EnableMouse(false) end
     -- quest modban: nincs szunet gomb, az ido doboz cimkeje a szokasos szinu
     if pauseBtn then pauseBtn:Hide() end
+    if stopBtn then stopBtn:Hide() end
     local b1 = NS.panel and NS.panel.statBoxes and NS.panel.statBoxes[1]
     if b1 and S then b1.label:SetTextColor(S.SECTION[1], S.SECTION[2], S.SECTION[3]) end
 end
@@ -1076,7 +1103,7 @@ function F.Start()
     F.ResetSamples()
     lastTick = GetTime()
     if QuestFocusDB then QuestFocusDB.hidePanel = false end
-    NS.Print(L["Farm session started. Click the clock button (or /ak farm) to stop it."])
+    NS.Print(L["Farm session started. Click the stop button in its window (or the clock button, or /ak farm) to stop it."])
     EnsureTicker()
     UpdateButton()
     PanelUpdate()

@@ -2149,6 +2149,30 @@ test("farm session: pause button", function()
     check(not b:IsShown(), "no pause button after stop")
 end)
 
+-- Stop button next to the pause button: same size, ends the session through F.Stop (chat summary +
+-- summary window), works while paused too; hidden without a session.
+test("farm session: stop button", function()
+    local F = NS.Farm
+    SlashCmdList.QUESTFOCUS("farm start")
+    local s, p = F.stopBtn, F.pauseBtn
+    if not check(s and s:IsShown(), "stop button shown in the farm view") then return end
+    local sw, sh = s:GetSize()
+    eq(sw .. "x" .. sh, "18x18", "same size as the pause button")
+    check(contains(NS.panel.footer:GetText(), "stop button"), "footer names the stop button")
+    W.FireScript(s, "OnEnter")
+    check(contains(table.concat(GameTooltip.__lines or {}, "\n"), "Stop farm session"), "stop tooltip")
+    GameTooltip:Hide()
+    W.Advance(5, 1)
+    p:Click()
+    check(F.IsPaused() and s:IsShown(), "stop button stays while paused")
+    s:Click()
+    check(not F.IsRunning(), "click stops the session")
+    local sf = F.SummaryFrame()
+    check(sf and sf:IsShown(), "summary window opens")
+    if sf then sf:Hide() end
+    check(not s:IsShown() and not p:IsShown(), "no stop / pause button after stop")
+end)
+
 -- 0.7.8: the farm session is a pseudo-quest on the panel: the first stop of the route while it runs,
 -- next arrow to the quests, back arrow to the farm session, a quest click leaves the farm view.
 
