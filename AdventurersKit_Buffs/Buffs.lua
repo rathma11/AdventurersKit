@@ -18,6 +18,10 @@ local SLOTS = {
       names = { L["Sharpening Stone"], L["Weightstone"], L["Wizard Oil"], L["Mana Oil"], L["Scroll of Imbue"] }, warn = 1 },
     { key = "weapon_off", label = L["Off-hand enchant"], hand = 17,
       names = { L["Sharpening Stone"], L["Weightstone"], L["Wizard Oil"], L["Mana Oil"], L["Scroll of Imbue"] }, warn = 1 },
+    -- pajzs: vanillaban nincs ideiglenes enchant ra, csak tartos (enchanter). A sor csak szol
+    -- (nem castolhato), ha pajzs van a kezedben es nincs rajta enchant (az item linkbol).
+    { key = "shield", label = L["Shield enchant"], shield = true, permanent = true, names = {},
+      icon = "Interface\\Icons\\INV_Shield_06" },
 }
 -- Rogue: poisonok is (a nev alapjan keressuk a taskaban; kattintasra a fegyverre teszi)
 if select(2, UnitClass("player")) == "ROGUE" then
@@ -81,6 +85,17 @@ local CLASS_BUFFS = {
         { key = "c_shield", label = L["Shield"], warn = 1, spells = { "Lightning Shield", "Water Shield", "Earth Shield" } },
     },
 }
+-- Spec (talent fa) szerinti class buffok: class -> talent fa indexe -> sorok. A sor csak akkor
+-- el (Options, emlekezteto), ha a legtobb talent pont abban a faban van (lasd SpecIndex).
+-- Paladin: 1 Holy, 2 Protection, 3 Retribution.
+local SPEC_BUFFS = {
+    PALADIN = {
+        [2] = {
+            -- tankShield: ha a kliens nem ad talent adatot, a spell + pajzs dont
+            { key = "c_rf", label = L["Righteous Fury"], warn = 1, spells = { "Righteous Fury" }, tankShield = true },
+        },
+    },
+}
 local _, PLAYER_CLASS = UnitClass("player")
 -- Kovetes (tracking): mindenkinek, ha ismer ilyet. Classicban egyszerre csak EGY lehet aktiv
 -- (pl. Find Minerals vagy Find Herbs); a nyillal / a "Switch tracking" billentyuvel valthato.
@@ -95,6 +110,14 @@ local CLASS_SPELL_SET = {}
 for _, list in pairs(CLASS_BUFFS) do
     for _, s in ipairs(list) do for _, n in ipairs(s.spells) do CLASS_SPELL_SET[n] = true end end
 end
+for _, byTab in pairs(SPEC_BUFFS) do
+    for tab, list in pairs(byTab) do
+        for _, s in ipairs(list) do
+            s.spec = tab
+            for _, n in ipairs(s.spells) do CLASS_SPELL_SET[n] = true end
+        end
+    end
+end
 for _, list in ipairs({ CLASS_BUFFS[PLAYER_CLASS] or {}, CLASS_BUFFS.ALL }) do
     for _, s in ipairs(list) do
         s.names = {}
@@ -102,6 +125,79 @@ for _, list in ipairs({ CLASS_BUFFS[PLAYER_CLASS] or {}, CLASS_BUFFS.ALL }) do
         SLOTS[#SLOTS + 1] = s
     end
 end
+-- a spec sorok mindig a listaban vannak, de csak a megfelelo specnel elnek (SlotActive)
+for tab = 1, 3 do
+    for _, s in ipairs((SPEC_BUFFS[PLAYER_CLASS] or {})[tab] or {}) do
+        s.names = {}
+        s.isClass = true
+        table.insert(SLOTS, #SLOTS, s) -- a Tracking (utolso) ele
+    end
+end
+
+-- Aktiv talent fa: amelyikben a legtobb pont van (holtversenyben / 0 pontnal nil).
+-- GetTalentTabInfo visszateresei kliensenkent mas: regi "name, icon, points, ..." vagy uj
+-- "id, name, desc, icon, points, ...": az elso ertek tipusabol dontjuk el. Kettos specnel
+-- az aktiv csoportot adja (alapertelmezes). API nelkul: nil.
+local function TabPoints(tab)
+    if not GetTalentTabInfo then return end
+    local ok, a, _, c, _, e = pcall(GetTalentTabInfo, tab)
+    if not ok then return end
+    if type(a) == "string" then return tonumber(c) end
+    return tonumber(e)
+end
+local function SpecIndex()
+    local best, bestN, tie, any = nil, 0, false, false
+    for tab = 1, 3 do
+        local n = TabPoints(tab)
+        if n then
+            any = true
+            if n > bestN then best, bestN, tie = tab, n, false
+            elseif n == bestN and n > 0 then tie = true end
+        end
+    end
+    if not any then return nil, false end
+    return (not tie) and best or nil, true
+end
+NS.BuffsSpecIndex = SpecIndex -- tests\run.lua
+
+-- Pajzs van-e az off-handben, es van-e rajta (tartos) enchant
+local function ShieldEquipped()
+    local id = GetInventoryItemID("player", 17)
+    if not id then return false end
+    local _, _, _, equipLoc, _, classID, subID = GetItemInfoInstant(id)
+    return equipLoc == "INVTYPE_SHIELD" or (classID == 4 and subID == 6)
+end
+NS.BuffsShieldEquipped = ShieldEquipped
+local function ShieldEnchanted()
+    local ok, link = pcall(GetInventoryItemLink, "player", 17)
+    if not ok or type(link) ~= "string" then return true end -- nem olvashato: nem szolunk
+    local e = tonumber(link:match("item:%d+:(%d+)") or "")
+    return e ~= nil and e > 0
+end
+
+local SpellKnownRef -- lent (SpellKnown)
+-- Spec sor (pl. Righteous Fury prot paladinnak): a mostani spechez tartozik-e.
+-- Ha a kliens nem ad talent adatot: ismered a spellt es pajzs van nalad.
+local function SpecSlotActive(slot)
+    local idx, hasApi = SpecIndex()
+    if hasApi then return idx == slot.spec end
+    return slot.tankShield and SpellKnownRef and SpellKnownRef(slot.spells[1]) and ShieldEquipped() or false
+end
+-- Elo-e a sor most: a spec sor csak a sajat specnel; egy sajat (Add buff) buff, ami egy
+-- most elo, figyelt class sorral azonos, nem jelenik meg meg egyszer.
+local function SlotActive(slot)
+    if slot.spec then return SpecSlotActive(slot) end
+    if slot.customSpell and slot.buffName then
+        for _, s in ipairs(SLOTS) do
+            if s.isClass and s ~= slot and not s.tracking and (not s.spec or SpecSlotActive(s))
+                and not NS.BuffSlotOff(s) then
+                for _, n in ipairs(s.spells) do if n == slot.buffName then return false, s end end
+            end
+        end
+    end
+    return true
+end
+NS.BuffsSlotActive = SlotActive
 
 local function DB()
     -- karakterenkenti tabla (buff kapcsolok, valasztott itemek); a buffLearn kozos marad
@@ -471,6 +567,11 @@ local function Remaining(slot, itemId, auras)
         -- nem buff, hanem a minimap kovetes: lent (NS.TrackingRemaining)
         return NS.TrackingRemaining and NS.TrackingRemaining(slot)
     end
+    if slot.shield then
+        -- tartos pajzs enchant: nincs lejarat, csak a hiany szamit (pajzs nelkul nincs mit nezni)
+        if not ShieldEquipped() or ShieldEnchanted() then return math.huge end
+        return
+    end
     if slot.customSpell then
         local a = (slot.buffSpellId and auraById[slot.buffSpellId]) or (slot.buffName and auras[slot.buffName])
         if not a then return end
@@ -569,6 +670,7 @@ local function SpellKnown(name)
     end)
     return ok and info ~= nil
 end
+SpellKnownRef = SpellKnown
 
 local function SpellIconOf(name)
     local ok, tex = pcall(function()
@@ -674,7 +776,7 @@ SlotSpellRef = SlotSpell
 
 -- Mivel lehet "megjavitani" a slotot: { kind = "item", id } vagy { kind = "spell", name }
 local function Action(slot)
-    if NS.BuffSlotOff(slot) then return end
+    if NS.BuffSlotOff(slot) or slot.shield or not SlotActive(slot) then return end
     if slot.customSpell then
         -- csak ha te tudod castolni (kulonben az emlekezteto csak szol, gomb nelkul)
         local known = (slot.buffSpellId and IsPlayerSpell and IsPlayerSpell(slot.buffSpellId))
@@ -723,6 +825,24 @@ NS.BuffsTestHooks = {
             if s.key == key then s.names, s.isClass = s.names or {}, true return s end
         end
     end,
+    SpecSlot = function(class, key)
+        for _, list in pairs(SPEC_BUFFS[class] or {}) do
+            for _, s in ipairs(list) do
+                if s.key == key then s.names, s.isClass = s.names or {}, true return s end
+            end
+        end
+    end,
+    SpecSlotActive = function(slot) return SpecSlotActive(slot) end,
+    SlotActive = SlotActive,
+    -- egy slot ideiglenesen a listaban (a teszt karakter warrior)
+    WithSlot = function(slot, fn)
+        SLOTS[#SLOTS + 1] = slot
+        local ok, err = pcall(fn)
+        for i, s in ipairs(SLOTS) do if s == slot then table.remove(SLOTS, i) break end end
+        if not ok then error(err, 0) end
+    end,
+    AddCustomSpell = function(id, name) return AddCustomSpellBuff(id, name, 0) end,
+    RemoveCustom = function(key) RemoveCustomBuff(key) end,
 }
 
 local function ActionIcon(a)
@@ -1053,7 +1173,7 @@ for i = 1, #SLOTS + MAX_CUSTOM + 3 do -- +3: kinti figyelmeztetesek (taska, javi
         if s.isClass and kind == "spell" then
             local name = (C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(spellID)) or (GetSpellInfo and GetSpellInfo(spellID))
             if name then NS.CharDB().classPref = NS.CharDB().classPref or {}; NS.CharDB().classPref[s.key] = name end
-        elseif not s.isClass and not s.customSpell and kind == "item" then
+        elseif not s.isClass and not s.customSpell and not s.shield and kind == "item" then
             DB().buffItems[s.key] = itemId
             DB()["noBuff_" .. s.key] = false
         else
@@ -1100,7 +1220,7 @@ for i = 1, #SLOTS + MAX_CUSTOM + 3 do -- +3: kinti figyelmeztetesek (taska, javi
         if self.info then
             GameTooltip:SetText(s.label, 1, 1, 1)
             NS.Style.Tip.Text(GameTooltip, self.info)
-            if not s.customSpell then
+            if not s.customSpell and not s.shield then
                 NS.Style.Tip.Hints(GameTooltip, L["Click: choose one · or drag an item here"])
             end
         elseif self.spellName then
@@ -1324,7 +1444,7 @@ local function UpdateAlert(auras)
             -- nincs XP kaja a taskaban: csak szolunk, gomb nelkul
             need[#need + 1] = { slot = slot, left = nil, info = L["no XP food in your bags - buy some at a vendor, or cook one if you can"] }
             key = key .. "food:none;"
-        elseif not a and slot.customSpell and not left and not dismissed[slot.key] then
+        elseif not a and slot.customSpell and not left and not dismissed[slot.key] and SlotActive(slot) then
             -- sajat buff, amit nem te teszel fel (pl. mas classe): csak szolunk
             need[#need + 1] = { slot = slot, left = nil, info = L["ask someone for it"] }
             key = key .. slot.key .. ":none;"
@@ -1332,7 +1452,9 @@ local function UpdateAlert(auras)
             and not NS.BuffSlotOff(slot) and not dismissed[slot.key] then
             -- bepipalt itemes tipus (alvozsak, fegyver enchant, sajat item), de nincs ilyen a taskaban
             local info = L["none in your bags - click to choose, or drag an item here"]
-            if slot.hand then
+            if slot.shield then
+                info = L["no enchant on your shield - an enchanter can add one"]
+            elseif slot.hand then
                 local wk = WeaponKind(slot.hand)
                 info = (wk == "blunt" and L["no weightstone / oil for this weapon in your bags - click to choose, or drag one here"])
                     or (wk == "edged" and L["no sharpening stone / oil for this weapon in your bags - click to choose, or drag one here"])
@@ -1514,6 +1636,10 @@ ev:RegisterEvent("UNIT_AURA")
 ev:RegisterEvent("UNIT_INVENTORY_CHANGED")
 ev:RegisterEvent("GET_ITEM_INFO_RECEIVED")
 ev:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
+-- talent valtas / respec / kettos spec csere: a spec sorok (pl. Righteous Fury) ujra
+-- (nem minden kliensen letezik mindegyik esemeny: vedetten)
+local SPEC_EVENTS = { CHARACTER_POINTS_CHANGED = true, PLAYER_TALENT_UPDATE = true, ACTIVE_TALENT_GROUP_CHANGED = true }
+for e in pairs(SPEC_EVENTS) do pcall(ev.RegisterEvent, ev, e) end
 local pending = false
 
 -- Fegyvercsere (harcon kivul): a FindItem magatol a rafero kore / olajra / poisonra valt.
@@ -1555,6 +1681,10 @@ ev:SetScript("OnEvent", function(_, event, unit)
             Soon()
             C_Timer.After(1, CheckWeapons)
         end
+    elseif SPEC_EVENTS[event] then
+        for _, s in ipairs(SLOTS) do if s.spec then dismissed[s.key] = nil end end
+        Soon()
+        if NS.RefreshBuffList then C_Timer.After(0.6, NS.RefreshBuffList) end
     elseif event == "BAG_UPDATE_DELAYED" then
         itemGen = itemGen + 1
         if NS.ClearFoodCache then NS.ClearFoodCache() end
@@ -1884,7 +2014,7 @@ local function CharKey() return (UnitName("player") or "?") .. "-" .. (GetRealmN
 local function MissingSetup()
     local out = {}
     for _, s in ipairs(SLOTS) do
-        if not s.isClass and not s.custom and not NS.BuffSlotOff(s) and not Action(s) then
+        if not s.isClass and not s.custom and not s.shield and not NS.BuffSlotOff(s) and not Action(s) then
             -- fegyver enchant: csak ha abban a kezben kozelharci fegyver van
             if not s.hand or HandHasWeapon(s.hand) then out[#out + 1] = s.label end
         end
@@ -2057,14 +2187,25 @@ local rows = {}
 local function SlotIconAndName(slot)
     local db = DB()
     if slot.customSpell then
+        -- az ikon ezen a kliensen szam (fileID) is lehet: csak szovegen keresunk
         local tex = slot.buffName and SpellIconOf(slot.buffName)
-        if (not tex or tex:find("QuestionMark")) and slot.buffSpellId and GetSpellTexture then
-            tex = GetSpellTexture(slot.buffSpellId) or tex
+        if (not tex or (type(tex) == "string" and tex:find("QuestionMark"))) and slot.buffSpellId and GetSpellTexture then
+            local ok, t = pcall(GetSpellTexture, slot.buffSpellId)
+            if ok and t then tex = t end
         end
-        local castable = Action(slot) ~= nil
+        local _, dupOf = SlotActive(slot)
+        local note = dupOf and (L["watched as a class buff now"])
+            or (Action(slot) ~= nil and L["you can cast it"] or L["reminder only"])
         return tex or "Interface\\Icons\\INV_Misc_QuestionMark",
             (slot.buffSpellId and ("spell " .. slot.buffSpellId .. "  ") or "")
-            .. "|cff808080(" .. (castable and L["you can cast it"] or L["reminder only"]) .. ")|r"
+            .. "|cff808080(" .. note .. ")|r"
+    end
+    if slot.shield then
+        local id = GetInventoryItemID("player", 17)
+        local done = ShieldEnchanted()
+        return (id and GetItemIcon(id)) or slot.icon,
+            (done and ("|cff33ff99" .. L["enchanted"] .. "|r") or ("|cffff4444" .. L["no enchant"] .. "|r"))
+            .. "  |cff808080(" .. L["reminder only"] .. ")|r"
     end
     if slot.isClass then
         local pref = db.classPref and db.classPref[slot.key]
@@ -2178,7 +2319,7 @@ local function GetRow(i)
                 NS.CharDB().classPref[s.key] = name
                 DB()["noBuff_" .. s.key] = false -- rahuztad: figyelje is
             end
-        elseif not s.custom then
+        elseif not s.custom and not s.shield then
             if kind ~= "item" then return end
             ClearCursor()
             DB().buffItems[s.key] = itemId
@@ -2202,7 +2343,7 @@ local function GetRow(i)
             return
         end
         if GetCursorInfo() and FromCursor() then return end
-        if s.custom then return end
+        if s.custom or s.shield then return end
         if s.key == "food" then ShowFoodPicker() return end
         OpenChooser(self, s)
     end)
@@ -2214,7 +2355,14 @@ local function GetRow(i)
         if s.stacks then
             NS.Style.Tip.Text(GameTooltip, (L["Needs %d stacks of the buff (spell %d)."]):format(s.stacks, s.spellId))
         end
-        if s.custom then
+        if s.shield then
+            NS.Style.Tip.Text(GameTooltip, L["Vanilla has no temporary shield enchant: this only tells you when the shield you wear has no permanent enchant."])
+        elseif s.spec then
+            NS.Style.Tip.Text(GameTooltip, L["Only while most of your talent points are in this spec."])
+            NS.Style.Tip.Hints(GameTooltip, L["Click: choose · Drag: set · Right click: automatic"])
+        elseif s.customSpell then
+            NS.Style.Tip.Text(GameTooltip, s.buffSpellId and ("spell " .. s.buffSpellId) or s.label)
+        elseif s.custom then
             NS.Style.Tip.Text(GameTooltip, L["The buff is learned the first time you use the item from the reminder."])
         else
             NS.Style.Tip.Hints(GameTooltip, s.key == "food" and L["Click: choose food from your bags"]
@@ -2227,40 +2375,60 @@ local function GetRow(i)
     return r
 end
 
-RefreshList = function()
-    for _, r in ipairs(rows) do r:Hide(); r.slot = nil end
-    local n = 0
-    -- harom szegmens: itemek (alvozsak, XP kaja, fegyver), class buffok, egyeb (Add buff)
+-- A lista adatai (tests\run.lua is): csoportok sorrendben, mindegyikben a lathato sorok
+-- { slot, tex, sub }. Egy sor hibaja nem allitja meg a tobbit (regen egy sajat buff ikonja
+-- miatt a lista felepitese felbeszakadt, es a sajat buffok nem latszottak).
+local function BuffListRows()
     local GROUPS = {
         { title = L["Items: sleeping bag, XP food, weapon enchants"], test = function(s) return not s.custom and not s.isClass end },
         { title = L["Class buffs"], test = function(s) return s.isClass and not s.custom and not s.tracking end },
         { title = L["Tracking (minimap: herbs, minerals, fish, beasts...)"], test = function(s) return s.tracking end },
         { title = L["Other (added by you)"], test = function(s) return s.custom end },
     }
+    local out = {}
+    for _, g in ipairs(GROUPS) do
+        local list = {}
+        for _, slot in ipairs(SLOTS) do
+            if g.test(slot) and (not slot.hand or HandHasWeapon(slot.hand))
+                and (not slot.shield or ShieldEquipped()) and (not slot.spec or SpecSlotActive(slot)) then
+                local ok, tex, sub = pcall(SlotIconAndName, slot)
+                if not ok then tex, sub = nil, "" end
+                list[#list + 1] = { slot = slot, tex = tex or "Interface\\Icons\\INV_Misc_QuestionMark", sub = sub or "" }
+            end
+        end
+        if #list > 0 then out[#out + 1] = { title = g.title, rows = list } end
+    end
+    return out
+end
+NS.BuffListRows = BuffListRows
+
+RefreshList = function()
+    for _, r in ipairs(rows) do r:Hide(); r.slot = nil end
+    for _, h in ipairs(listFrame.headers or {}) do h:Hide() end
+    local n = 0
     listFrame.headers = listFrame.headers or {}
     local y = 0
-    for gi, g in ipairs(GROUPS) do
+    for gi, g in ipairs(BuffListRows()) do
         local h = listFrame.headers[gi]
         if not h then
             h = listFrame:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
             h:SetTextColor(1, 0.82, 0)
             listFrame.headers[gi] = h
         end
-        local any = false
-        for _, slot in ipairs(SLOTS) do if g.test(slot) then any = true break end end
-        h:SetShown(any)
-        if any then
+        h:Show()
+        do
             h:SetText(g.title)
             h:ClearAllPoints()
             h:SetPoint("TOPLEFT", listFrame, "TOPLEFT", 2, y - (gi > 1 and 6 or 0))
             y = y - (gi > 1 and 6 or 0) - 16
-            for _, slot in ipairs(SLOTS) do
-                if g.test(slot) and (not slot.hand or HandHasWeapon(slot.hand)) then
+            for _, row in ipairs(g.rows) do
+                local slot = row.slot
+                do
                     n = n + 1
                     local r = GetRow(n)
                     r.slot = slot
                     local on = Watched(slot)
-                    local tex, sub = SlotIconAndName(slot)
+                    local tex, sub = row.tex, row.sub
                     r.icon.tex:SetTexture(tex)
                     r.icon.tex:SetDesaturated(not on)
                     r.label:SetText(slot.label)

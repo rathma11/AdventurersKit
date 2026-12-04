@@ -1592,6 +1592,67 @@ test("buffs: paladin Blessing row counts only your own blessing", function()
     QuestFocusDB.classSeen = QuestFocusDB.classSeen or {}
     QuestFocusDB.classSeen.c_blessing = nil
 end)
+test("buffs: spec buffs (Righteous Fury only for a protection paladin)", function()
+    local H = NS.BuffsTestHooks
+    local rf = H and H.SpecSlot("PALADIN", "c_rf")
+    check(rf ~= nil, "paladin Righteous Fury spec slot")
+    if not rf then return end
+    eq(rf.spec, 2, "RF belongs to the Protection tree")
+    local real = rawget(_G, "GetTalentTabInfo")
+    -- old return order: name, icon, pointsSpent
+    local pts = { 5, 31, 15 }
+    rawset(_G, "GetTalentTabInfo", function(tab) return "Tree" .. tab, "icon", pts[tab], "bg" end)
+    eq(NS.BuffsSpecIndex(), 2, "most points in Protection")
+    eq(H.SpecSlotActive(rf), true, "prot: RF required")
+    pts = { 31, 0, 20 }
+    eq(H.SpecSlotActive(rf), false, "holy: RF not required")
+    pts = { 10, 10, 0 }
+    eq(NS.BuffsSpecIndex(), nil, "tie: no spec")
+    pts = { 0, 0, 0 }
+    eq(H.SpecSlotActive(rf), false, "no talents: RF not required")
+    -- new return order: id, name, description, icon, pointsSpent
+    rawset(_G, "GetTalentTabInfo", function(tab) return 380 + tab, "Tree", "", 134400, ({ 0, 21, 30 })[tab] end)
+    eq(NS.BuffsSpecIndex(), 3, "id-first return order: Retribution")
+    rawset(_G, "GetTalentTabInfo", function(tab) return 380 + tab, "Tree", "", 134400, ({ 0, 41, 10 })[tab] end)
+    eq(H.SpecSlotActive(rf), true, "id-first return order: Protection")
+    -- a custom "Righteous Fury" isn't shown twice while the class row is live
+    local custom = { key = "s_25780", custom = true, customSpell = true, buffName = "Righteous Fury", names = {} }
+    H.WithSlot(rf, function()
+        eq(H.SlotActive(custom), false, "custom RF hidden while the prot RF row is live")
+        eq(H.Action(custom), nil, "no second cast button")
+    end)
+    eq(H.SlotActive(custom), true, "custom RF shown when there is no class row")
+    rawset(_G, "GetTalentTabInfo", real)
+end)
+test("buffs: custom buffs are listed in Options > Buffs", function()
+    local H = NS.BuffsTestHooks
+    check(NS.BuffListRows ~= nil, "Buffs exports BuffListRows")
+    if not (H and NS.BuffListRows) then return end
+    check(H.AddCustomSpell(25780, "Righteous Fury"), "custom spell buff added")
+    local function other()
+        for _, g in ipairs(NS.BuffListRows()) do
+            if g.title == "Other (added by you)" then return g.rows end
+        end
+        return {}
+    end
+    local rows = other()
+    eq(#rows, 1, "one row under Other (added by you)")
+    eq(rows[1] and rows[1].slot.label, "Righteous Fury", "the added buff")
+    check(rows[1] and rows[1].tex ~= nil, "it has an icon (a number fileID is fine)")
+    check(rows[1] and rows[1].sub:find("spell 25780", 1, true), "its details built without an error: " .. tostring(rows[1] and rows[1].sub))
+    local ok, err = pcall(NS.RefreshBuffOptions)
+    check(ok, "the Options list builds: " .. tostring(err))
+    -- shield enchant row: only with a shield
+    local function has(key)
+        for _, g in ipairs(NS.BuffListRows()) do
+            for _, r in ipairs(g.rows) do if r.slot.key == key then return true end end
+        end
+        return false
+    end
+    eq(has("shield"), false, "no shield: no shield enchant row")
+    H.RemoveCustom("s_25780")
+    eq(#other(), 0, "removed")
+end)
 
 -- Flying (Planner\Travel.lua): flight masters learned at the taxi map, long trips suggest flying
 -- with the arrow on the flight master first, back on the real target after landing.
