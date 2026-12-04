@@ -1615,13 +1615,33 @@ test("buffs: spec buffs (Righteous Fury only for a protection paladin)", functio
     eq(NS.BuffsSpecIndex(), 3, "id-first return order: Retribution")
     rawset(_G, "GetTalentTabInfo", function(tab) return 380 + tab, "Tree", "", 134400, ({ 0, 41, 10 })[tab] end)
     eq(H.SpecSlotActive(rf), true, "id-first return order: Protection")
-    -- a custom "Righteous Fury" isn't shown twice while the class row is live
+    -- a custom "Righteous Fury" follows the spec rule: never a reminder of its own
     local custom = { key = "s_25780", custom = true, customSpell = true, buffName = "Righteous Fury", names = {} }
     H.WithSlot(rf, function()
-        eq(H.SlotActive(custom), false, "custom RF hidden while the prot RF row is live")
+        eq(H.SlotActive(custom), false, "prot: custom RF hidden, the class row carries it")
         eq(H.Action(custom), nil, "no second cast button")
+        rawset(_G, "GetTalentTabInfo", function(tab) return "Tree" .. tab, "icon", ({ 0, 5, 31 })[tab], "bg" end)
+        eq(H.Action(rf), nil, "ret: the class RF row asks for nothing")
+        eq(H.SlotActive(custom), false, "ret: the custom RF is ignored too")
+        eq(H.Action(custom), nil, "ret: no custom RF button")
+        -- the reminder: no RF row for a non-prot paladin with RF added as custom (RF not on you)
+        local auras = W.player.auras
+        W.player.auras = {}
+        check(H.AddCustomSpell(25780, "Righteous Fury"), "RF added as a custom buff")
+        NS.RebuildBuffBar()
+        local rows = {}
+        for i = 1, 40 do
+            local b = _G["QuestFocusBuffAlertBtn" .. i]
+            if b and b:IsShown() and b.slot then rows[#rows + 1] = b.slot.label end
+        end
+        check(not contains(table.concat(rows, ","), "Righteous Fury"), "ret: no Righteous Fury in the reminder: " .. table.concat(rows, ","))
+        H.RemoveCustom("s_25780")
+        W.player.auras = auras
+        NS.RebuildBuffBar()
     end)
-    eq(H.SlotActive(custom), true, "custom RF shown when there is no class row")
+    eq(H.SlotActive(custom), true, "not a paladin (no RF spec row): a custom RF is a plain custom buff")
+    eq(H.SlotActive({ key = "s_1", custom = true, customSpell = true, buffName = "Arcane Intellect", names = {} }), true,
+        "other custom buffs are untouched")
     rawset(_G, "GetTalentTabInfo", real)
 end)
 test("buffs: custom buffs are listed in Options > Buffs", function()
@@ -1642,14 +1662,6 @@ test("buffs: custom buffs are listed in Options > Buffs", function()
     check(rows[1] and rows[1].sub:find("spell 25780", 1, true), "its details built without an error: " .. tostring(rows[1] and rows[1].sub))
     local ok, err = pcall(NS.RefreshBuffOptions)
     check(ok, "the Options list builds: " .. tostring(err))
-    -- shield enchant row: only with a shield
-    local function has(key)
-        for _, g in ipairs(NS.BuffListRows()) do
-            for _, r in ipairs(g.rows) do if r.slot.key == key then return true end end
-        end
-        return false
-    end
-    eq(has("shield"), false, "no shield: no shield enchant row")
     H.RemoveCustom("s_25780")
     eq(#other(), 0, "removed")
 end)
