@@ -141,6 +141,34 @@ test("SelectQuest: focus, saved quest, macro", function()
     eq(NS.state.questId, 100, "SelectQuest(nil / 0) keeps the focus")
 end)
 
+test("marker: open world map defers the built-in pin and super-track", function()
+    local C, wm = NS.C, WorldMapFrame
+    local st, orig = {}, C_SuperTrack.SetSuperTrackedUserWaypoint
+    C_SuperTrack.SetSuperTrackedUserWaypoint = function(v) st[#st + 1] = v end
+    local p = { map = 1429, x = 40, y = 60 }
+    C.ClearWaypoint()
+    W.userWaypoint, st = nil, {}
+    wm:Show()
+    C.SetWaypoint(p, "A")
+    eq(W.userWaypoint, nil, "no user waypoint while the map is open")
+    eq(#st, 0, "super-tracking untouched while the map is open")
+    eq(NS.state.waypoint and NS.state.waypoint.title, "A", "own marker state set at once")
+    wm:Hide()
+    check(W.userWaypoint ~= nil, "user waypoint set when the map closes")
+    eq(st[1], true, "super-track applied when the map closes")
+    wm:Show()
+    C.ClearWaypoint()
+    check(W.userWaypoint ~= nil, "clear deferred while the map is open")
+    wm:Hide()
+    eq(W.userWaypoint, nil, "user waypoint cleared when the map closes")
+    wm:Show()
+    C.SetWaypoint(p, "B", true)
+    check(W.userWaypoint ~= nil, "forced (map button) pin is set at once")
+    wm:Hide()
+    C.ClearWaypoint()
+    C_SuperTrack.SetSuperTrackedUserWaypoint = orig
+end)
+
 test("macro: first line keeps a living hostile target", function()
     W.Advance(1)
     NS.SelectQuest(100, "Kobold Camp Cleanup", false, true)

@@ -379,7 +379,57 @@ end
 ---------------------------------------------------------------------------
 -- Waypoint
 ---------------------------------------------------------------------------
-local function SetWaypoint(p, title)
+-- Beepitett map pin + super-tracking. Nyitott vilagterkepnel a terkep melletti quest panel a
+-- kattintott questet super-trackeli es megnyitja a reszleteit; ha mi ilyenkor a user waypointra
+-- valtunk (SUPER_TRACKING_CHANGED), a panel visszaugrik a listara, a fejlecek / a terkep zonaja
+-- atallnak. Ezert nyitott terkepnel a beepitett pint es a super-trackinget a terkep bezarasaig
+-- halasztjuk (TomTom es a sajat nyil azonnal valt). A terkep gomb (ShowObjectiveOnMap) azonnal rakja.
+local pinPending, mapHideHooked = false, false
+local function ApplyBuiltinPin(w)
+    if w then
+        if C_Map.SetUserWaypoint and UiMapPoint and UiMapPoint.CreateFromCoordinates then
+            local canSet = true
+            if C_Map.CanSetUserWaypointOnMap then canSet = C_Map.CanSetUserWaypointOnMap(w.map) end
+            if canSet then
+                if pcall(C_Map.SetUserWaypoint, UiMapPoint.CreateFromCoordinates(w.map, w.x / 100, w.y / 100)) then
+                    state.ownsUserWaypoint = true
+                end
+                if C_SuperTrack and C_SuperTrack.SetSuperTrackedUserWaypoint then
+                    pcall(C_SuperTrack.SetSuperTrackedUserWaypoint, true)
+                end
+            end
+        end
+    elseif state.ownsUserWaypoint then
+        if C_Map.ClearUserWaypoint then pcall(C_Map.ClearUserWaypoint) end
+        if C_SuperTrack and C_SuperTrack.SetSuperTrackedUserWaypoint then
+            pcall(C_SuperTrack.SetSuperTrackedUserWaypoint, false)
+        end
+        state.ownsUserWaypoint = nil
+    end
+end
+
+-- true: most ne nyuljunk a beepitett pinhez (nyitott terkep), a terkep bezarasakor rakjuk ki
+local function MapOpenDefer(force)
+    local wm = WorldMapFrame
+    if force or not (wm and wm.IsShown and wm:IsShown()) then
+        pinPending = false
+        return false
+    end
+    if not mapHideHooked and wm.HookScript then
+        mapHideHooked = true
+        wm:HookScript("OnHide", function()
+            if not pinPending then return end
+            pinPending = false
+            NS.Debug("marker", "world map closed: built-in pin + super-track applied (%s)",
+                tostring(state.waypoint and state.waypoint.title or "cleared"))
+            ApplyBuiltinPin(state.waypoint)
+        end)
+    end
+    if not pinPending then NS.Debug("marker", "world map open: built-in pin + super-track deferred until it closes") end
+    return true
+end
+
+local function SetWaypoint(p, title, force)
     state.waypoint = { map = p.map, x = p.x, y = p.y, title = title, wc = p.wc, wx = p.wx, wy = p.wy }
     NS.Debug("marker", "set: %s at map %s %.1f, %.1f (%s)", tostring(title), tostring(p.map), p.x or 0, p.y or 0,
         (TomTom and TomTom.AddWaypoint) and "TomTom" or UseOwnArrow() and "own arrow" or "map pin only")
@@ -391,17 +441,10 @@ local function SetWaypoint(p, title)
         if ok then state.tomtomUid = uid end
     end
 
-    if C_Map.SetUserWaypoint and UiMapPoint and UiMapPoint.CreateFromCoordinates then
-        local canSet = true
-        if C_Map.CanSetUserWaypointOnMap then canSet = C_Map.CanSetUserWaypointOnMap(p.map) end
-        if canSet then
-            if pcall(C_Map.SetUserWaypoint, UiMapPoint.CreateFromCoordinates(p.map, p.x / 100, p.y / 100)) then
-                state.ownsUserWaypoint = true
-            end
-            if C_SuperTrack and C_SuperTrack.SetSuperTrackedUserWaypoint then
-                pcall(C_SuperTrack.SetSuperTrackedUserWaypoint, true)
-            end
-        end
+    if MapOpenDefer(force) then
+        pinPending = true
+    else
+        ApplyBuiltinPin(state.waypoint)
     end
 
     if UseOwnArrow() then arrow:Show() else arrow:Hide() end
@@ -416,13 +459,11 @@ local function ClearWaypoint()
         pcall(TomTom.RemoveWaypoint, TomTom, state.tomtomUid)
     end
     state.tomtomUid = nil
-    if state.ownsUserWaypoint and C_Map.ClearUserWaypoint then
-        pcall(C_Map.ClearUserWaypoint)
-        if C_SuperTrack and C_SuperTrack.SetSuperTrackedUserWaypoint then
-            pcall(C_SuperTrack.SetSuperTrackedUserWaypoint, false)
-        end
+    if MapOpenDefer() then
+        pinPending = true
+    else
+        ApplyBuiltinPin(nil)
     end
-    state.ownsUserWaypoint = nil
 end
 
 arrow:SetScript("OnClick", function() ClearWaypoint() end)
@@ -568,7 +609,7 @@ local function ShowObjectiveOnMap(i)
         NS.Loud(Print, L["No coordinates found (it may be inside an instance)."])
         return
     end
-    SetWaypoint(p, p.name or state.title)
+    SetWaypoint(p, p.name or state.title, true)
     local wm = WorldMapFrame
     if not wm then return end
     -- ha a kliensnek van terkep melletti quest panelje: azon a fokuszalt quest reszletei
