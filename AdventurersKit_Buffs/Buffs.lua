@@ -941,6 +941,13 @@ NS.BuffDebugLines = function()
             NS.BuffSlotOff(slot) and " |cff808080(off)|r" or "",
             NS.buffDismissed and NS.buffDismissed[slot.key] and " |cff808080(closed with X)|r" or "")
     end
+    if NS.FoodCandidates then
+        local ok, xp, other = pcall(NS.FoodCandidates)
+        if ok then
+            out[#out + 1] = ("  food in bags: XP %s | other %s"):format(
+                #xp > 0 and table.concat(xp, ", ") or "-", #other > 0 and table.concat(other, ", ") or "-")
+        end
+    end
     -- XP kaja keresese: minden 60 mp-nel hosszabb buff, XP-e, es mit olvastunk ki belole
     for name, a in pairs(auras) do
         if a.duration > 60 then
@@ -1717,49 +1724,114 @@ end)
 -- (amiknek a leirasaban "experience" / "XP" van elol, utana a tobbi etel/ital)
 ---------------------------------------------------------------------------
 local scanTip = CreateFrame("GameTooltip", "QuestFocusScanTip", nil, "GameTooltipTemplate")
-local function TooltipText(bag, slot)
-    local ok = pcall(function()
-        scanTip:SetOwner(WorldFrame, "ANCHOR_NONE")
-        scanTip:ClearLines()
-        scanTip:SetBagItem(bag, slot)
-    end)
-    if not ok then return "" end
+-- Ismert XP kajak (WoW: Forever, "experience gained from kills is increased by 5%"): gyors ut,
+-- ha a tooltip nem olvashato. A tobbit a leirasbol ismerjuk fel.
+local XP_FOOD_SEED = {
+    [4592] = true, -- Longjaw Mud Snapper
+    [5095] = true, -- Rainbow Fin Albacore
+}
+NS.XP_FOOD_SEED = XP_FOOD_SEED
+
+-- Az item teljes szovege: C_TooltipInfo (ha van), a rejtett tooltip (taska slot, majd item ID),
+-- es a "Use:" spell leirasa. Barmelyik forras hibazhat / lehet ures ezen a kliensen.
+local function TooltipText(bag, slot, id)
     local parts = {}
-    for i = 1, scanTip:NumLines() do
-        local fs = _G["QuestFocusScanTipTextLeft" .. i]
-        local txt = fs and fs:GetText()
-        if txt then parts[#parts + 1] = txt end
+    local function addLines(data)
+        for _, l in ipairs(type(data) == "table" and data.lines or {}) do
+            if type(l.leftText) == "string" then parts[#parts + 1] = l.leftText end
+        end
     end
-    scanTip:Hide()
-    return table.concat(parts, "\n")
+    if C_TooltipInfo then
+        if C_TooltipInfo.GetBagItem then pcall(function() addLines(C_TooltipInfo.GetBagItem(bag, slot)) end) end
+        if #parts < 2 and C_TooltipInfo.GetItemByID and id then
+            pcall(function() addLines(C_TooltipInfo.GetItemByID(id)) end)
+        end
+    end
+    if #parts < 2 then
+        local function scan(set)
+            pcall(function()
+                scanTip:SetOwner(WorldFrame, "ANCHOR_NONE")
+                scanTip:ClearLines()
+                set()
+                for i = 1, scanTip:NumLines() do
+                    local fs = _G["QuestFocusScanTipTextLeft" .. i]
+                    local txt = fs and fs:GetText()
+                    if type(txt) == "string" then parts[#parts + 1] = txt end
+                end
+                scanTip:Hide()
+            end)
+        end
+        scan(function() scanTip:SetBagItem(bag, slot) end)
+        if #parts < 2 and id then scan(function() scanTip:SetItemByID(id) end) end
+    end
+    if id then
+        pcall(function()
+            local fn = (C_Item and C_Item.GetItemSpell) or GetItemSpell
+            local _, spellId = fn(id)
+            if spellId then
+                local d = (C_Spell and C_Spell.GetSpellDescription and C_Spell.GetSpellDescription(spellId))
+                    or (GetSpellDescription and GetSpellDescription(spellId))
+                if type(d) == "string" and d ~= "" then parts[#parts + 1] = d end
+            end
+        end)
+    end
+    return table.concat(parts, "\n"), #parts
+end
+
+-- itemID -> "xp" / "food" / false (nem kaja); csak akkor jegyezzuk meg, ha volt rendes szoveg
+local foodKind = {}
+local foodLevel = {} -- itemID -> szint kovetelmeny a tooltipbol
+local function FoodKind(bag, s, id)
+    if foodKind[id] ~= nil then return foodKind[id] end
+    local _, _, _, _, _, classID, subID = GetItemInfoInstant(id)
+    if XP_FOOD_SEED[id] then foodKind[id] = "xp" return "xp" end
+    -- csak etel / ital: Consumable > Food & Drink, vagy aminek a leirasa evest ir
+    -- (a sator, alvozsak, tekercs is "experience"-t ir, de az nem kaja)
+    if classID ~= 0 then return false end
+    local text, lines = TooltipText(bag, s, id)
+    local tip = text:lower()
+    local isFood = subID == 5 or tip:find("while eating", 1, true) or tip:find("well fed", 1, true)
+    local isXP = tip:find("experience", 1, true) or tip:find("%f[%w]xp%f[%W]")
+    local kind = (isFood and isXP and "xp") or (isFood and "food") or false
+    -- szint kovetelmeny a tooltipbol is ("Requires Level 5"), ha a GetItemInfo nem adja
+    local req = text:match("[Rr]equires [Ll]evel (%d+)")
+    if req then foodLevel[id] = tonumber(req) end
+    -- ures / csonka tooltip (meg nem toltott be): nem jegyezzuk meg, kesobb ujra nezzuk
+    if kind == "xp" or lines >= 3 then foodKind[id] = kind end
+    return kind
+end
+
+local function ReqLevel(id)
+    local ok, lvl = pcall(function() return select(5, GetItemInfo(id)) end)
+    return math.max(ok and tonumber(lvl) or 0, foodLevel[id] or 0)
 end
 
 local foodCache -- { xp, other }: taska valtozasig (BAG_UPDATE_DELAYED torli)
 local function FoodCandidates()
     if foodCache then return foodCache[1], foodCache[2] end
     local xp, other, seen = {}, {}, {}
+    local myLevel = UnitLevel("player") or 0
     for bag = 0, 4 do
         for s = 1, (GetSlots(bag) or 0) do
             local id = GetItemID(bag, s)
             if id and not seen[id] then
                 seen[id] = true
-                local _, _, _, _, _, classID, subID = GetItemInfoInstant(id)
-                -- csak etel / ital: Consumable > Food & Drink, vagy aminek a leirasa evest ir
-                -- (a sator, alvozsak, tekercs is "experience"-t ir, de az nem kaja)
-                if classID == 0 then
-                    local tip = TooltipText(bag, s):lower()
-                    local isFood = subID == 5 or tip:find("must remain seated while eating", 1, true)
-                        or tip:find("well fed", 1, true)
-                    local isXP = tip:find("experience", 1, true) or tip:find("%f[%w]xp%f[%W]")
-                    if isFood and isXP then
-                        xp[#xp + 1] = id
-                    elseif isFood then
-                        other[#other + 1] = id
-                    end
+                local kind = FoodKind(bag, s, id)
+                -- csak amit mar ehetsz (szint kovetelmeny)
+                if kind and ReqLevel(id) <= myLevel then
+                    if kind == "xp" then xp[#xp + 1] = id else other[#other + 1] = id end
                 end
             end
         end
     end
+    -- a beallitott kaja elol, utana a legmagasabb szintu
+    local set = DB().buffItems.food
+    table.sort(xp, function(a, b)
+        if (a == set) ~= (b == set) then return a == set end
+        local la, lb = ReqLevel(a), ReqLevel(b)
+        if la ~= lb then return la > lb end
+        return a < b
+    end)
     foodCache = { xp, other }
     return xp, other
 end
@@ -2217,11 +2289,13 @@ local function SlotIconAndName(slot)
     end
     local set = db.buffItems[slot.key]
     local id = FindItem(slot)
-    if slot.key == "food" and not id and NS.FoodCandidates then id = NS.FoodCandidates()[1] end
+    if slot.key == "food" and (not id or GetItemCount(id) == 0) and NS.FoodCandidates then
+        id = NS.FoodCandidates()[1] or id -- a beallitott elfogyott: amit a reminder most enne
+    end
     local name = id and GetItemInfo(id)
     return id and GetItemIcon(id) or "Interface\\PaperDoll\\UI-Backpack-EmptySlot",
         (name or (slot.key == "food" and L["no XP food set"] or "-"))
-        .. ((set and not slot.custom) and ("  |cff808080(" .. L["set"] .. ")|r") or "")
+        .. ((set and set == id and not slot.custom) and ("  |cff808080(" .. L["set"] .. ")|r") or "")
 end
 
 local function GetRow(i)

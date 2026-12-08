@@ -1572,6 +1572,54 @@ test("ground quest objects: spawns learned from loot, nearest unlooted crate", f
     W.Advance(1)
     NS.SelectQuest(101, "Wolves Across the Border", false, true)
 end)
+test("buffs: XP food found by its tooltip text (any Forever XP food)", function()
+    local saveContents, saveTip = W.contents, C_TooltipInfo.GetBagItem
+    local TIPS = {
+        [8801] = { "Mystery Fish Steak", "Requires Level 5",
+            "Use: Restores 72 health over 18 sec. Must remain seated while eating. If you spend at least 10 sec eating, "
+            .. "you will become well fed and gain 1 Spell Damage for 15 min. Additionally, Experience gained from kills is increased by 5%." },
+        [8802] = { "Plain Bread", "Use: Restores 61 health over 18 sec. Must remain seated while eating." },
+        [8803] = { "Big XP Roast", "Requires Level 30",
+            "Use: ... you will become well fed ... experience gained from kills is increased by 5%." },
+    }
+    C_TooltipInfo.GetBagItem = function(bag, slot)
+        local it = W.contents[bag] and W.contents[bag][slot]
+        local t = it and TIPS[it.id]
+        if not t then return { lines = {} } end
+        local lines = {}
+        for _, s in ipairs(t) do lines[#lines + 1] = { leftText = s } end
+        return { lines = lines }
+    end
+    W.itemInfo = W.itemInfo or {}
+    local saveInfo = W.itemInfo[8803]
+    W.contents = { [0] = { size = 4, { id = 8802, count = 5 }, { id = 8801, count = 3 }, { id = 8803, count = 1 } } }
+    for b = 1, 4 do W.contents[b] = { size = 0 } end
+    local saveLevel = W.player.level
+    W.player.level = 10
+    NS.ClearFoodCache()
+    local xp, other = NS.FoodCandidates()
+    eq(xp[1], 8801, "XP food recognized from the tooltip text (case-insensitive)")
+    eq(#xp, 1, "the level-30 XP food is left out at level 10 (stub: req. level 1 unless set)")
+    eq(other[1], 8802, "plain food goes to the other list")
+    -- the reminder eats it when the set XP food (Longjaw) is gone
+    local c = NS.CharDB()
+    local saveFood = c.buffItems.food
+    c.buffItems.food = 4592
+    local text = table.concat(NS.BuffDebugLines(), "\n")
+    check(contains(text, "food in bags: XP 8801"), "debug lists the candidate: " .. text)
+    -- seed list: Rainbow Fin Albacore counts even with an empty tooltip
+    W.contents[0][4] = { id = 5095, count = 2 }
+    NS.ClearFoodCache()
+    xp = NS.FoodCandidates()
+    local has5095 = false
+    for _, id in ipairs(xp) do if id == 5095 then has5095 = true end end
+    check(has5095, "Rainbow Fin Albacore (5095) is a known XP food")
+    c.buffItems.food = saveFood
+    W.player.level = saveLevel
+    W.contents, C_TooltipInfo.GetBagItem, W.itemInfo[8803] = saveContents, saveTip, saveInfo
+    NS.ClearFoodCache()
+end)
+
 test("buffs: paladin Blessing row counts only your own blessing", function()
     local H = NS.BuffsTestHooks
     check(H ~= nil, "Buffs exports BuffsTestHooks")
