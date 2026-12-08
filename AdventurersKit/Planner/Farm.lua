@@ -566,10 +566,21 @@ function F.UpdatePanelStats(panel)
     local max = UnitXPMax("player") or 0
     panel.bar:SetValue(max > 0 and (UnitXP("player") or 0) / max or 0)
     panel.bar:SetStatusBarColor(0.58, 0.35, 0.85) -- XP lila (mint a jatek XP csikja)
-    panel.sub:SetText((fd.paused and ("|cff" .. HEX.WARN .. L["Paused"] .. "|r")
-        or (fd.started and date and (L["Running since %s"]):format(date("%H:%M", fd.started)) or L["Running"]))
-        .. "  |cff" .. HEX.DIM .. (L["%d kills"]):format(fd.killCount or 0) .. "|r")
+    panel.sub:SetText(F.SubText(fd, t) .. "  |cff" .. HEX.DIM .. (L["%d kills"]):format(fd.killCount or 0) .. "|r")
     return t
+end
+
+-- Alcim: szunetben "Paused" (kilepes utan "Paused (logged out)"), WARN szinnel; futas kozben az
+-- aktiv (szamolt) ido es a kezdes ora:perce: "Active 1:12 · started 15:45".
+function F.SubText(fd, t)
+    if fd.paused then
+        return "|cff" .. HEX.WARN .. (fd.autoPaused and L["Paused (logged out)"] or L["Paused"]) .. "|r"
+    end
+    local active = (L["Active %s"]):format(F.FormatTime((t or F.Totals(fd)).elapsed))
+    if fd.started and fd.started > 0 and date then
+        return active .. " |cff" .. HEX.DIM .. "·|r " .. (L["started %s"]):format(date("%H:%M", fd.started))
+    end
+    return active
 end
 
 function F.FooterText()
@@ -1127,11 +1138,45 @@ function F.TogglePause()
     if not (fd and fd.running) then return end
     Accumulate()
     fd.paused = not fd.paused or nil
+    fd.autoPaused = nil
     NS.Debug("farm", "session %s at %d s", fd.paused and "paused" or "resumed", math.floor(fd.elapsed or 0))
     if not fd.paused then BaselineXP(fd) end -- szunet alatti XP nem szamit
     lastTick = GetTime()
     NS.Print(fd.paused and L["Farm session paused."] or L["Farm session resumed."])
     RefreshPanel()
+end
+
+-- Kilepeskor (logout / quit / reload) a futo session automatikusan szunetel (autoPaused), igy az
+-- offline ido nem szamit, es belepeskor latszik, hogy all. A /reload is PLAYER_LOGOUT-ot kuld, ezert
+-- a kilepes idejet elmentjuk: ha belepeskor RELOAD_GAP mp-en belul vagyunk, az reload volt (vagy
+-- gyors relog), es a session megy tovabb; kulonben szunetelve marad, amig a play gombra nem kattintasz.
+-- (A kliensnek nincs megbizhato "ez reload" jelzese a PLAYER_LOGOUT-nal; az ido alapu dontes egyszeru,
+-- es a ritka hibaja -- 60 mp-en beluli relog -- csak annyi, hogy a session nem all meg.)
+F.RELOAD_GAP = 60
+local function Now() return time and time() or 0 end
+
+function F.OnLogout()
+    Accumulate()
+    local fd = DB()
+    if not (fd and fd.running) then return end
+    if not fd.paused then fd.paused, fd.autoPaused = true, true end
+    fd.logoutAt = Now()
+end
+
+function F.OnLogin()
+    local fd = DB()
+    if not (fd and fd.running) then return end
+    local gap = fd.logoutAt and (Now() - fd.logoutAt)
+    fd.logoutAt = nil
+    lastTick = GetTime()
+    if not fd.autoPaused then return end
+    if gap and gap >= 0 and gap < F.RELOAD_GAP then
+        fd.paused, fd.autoPaused = nil, nil
+        NS.Debug("farm", "reload (%d s): session continues", gap)
+    else
+        NS.Debug("farm", "logged out %s s ago: session stays paused", tostring(gap))
+        NS.Print(L["Farm session is paused (you logged out). Click the play button in its window (or /ak farm resume) to continue."])
+    end
 end
 
 function F.Toggle()
@@ -1175,6 +1220,7 @@ ev:SetScript("OnEvent", function(_, event, a1)
         local fd = DB()
         -- belepeskor / reload utan: az XP alapvonal ujra (offline nem jon XP), az ido innen megy tovabb
         if fd and fd.running then BaselineXP(fd) end
+        F.OnLogin()
         EnsureTicker()
         UpdateButton()
     elseif event == "PLAYER_XP_UPDATE" then
@@ -1196,7 +1242,7 @@ ev:SetScript("OnEvent", function(_, event, a1)
     elseif event == "GET_ITEM_INFO_RECEIVED" then
         F.OnItemInfo(a1)
     elseif event == "PLAYER_LOGOUT" then
-        Accumulate()
+        F.OnLogout()
     end
 end)
 

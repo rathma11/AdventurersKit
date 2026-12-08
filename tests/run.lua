@@ -2298,6 +2298,52 @@ test("farm session: pause button", function()
     check(not b:IsShown(), "no pause button after stop")
 end)
 
+-- Logout pauses a running session (offline time doesn't count); a /reload (login within RELOAD_GAP)
+-- resumes it, a real logout leaves it paused with a chat note. Subtitle: "Active x · started hh:mm".
+test("farm session: logout auto-pause, reload resume, subtitle", function()
+    local F = NS.Farm
+    local function DB_farm() return NS.CharDB().farm end
+    local realTime, clock = time, 50000
+    time = function() return clock end
+    SlashCmdList.QUESTFOCUS("farm start")
+    W.Advance(5, 1)
+    local sub = NS.panel.sub:GetText()
+    check(contains(sub, "Active ") and contains(sub, "started "), "running subtitle: active time and start")
+    check(not contains(sub, "Running since"), "no 'Running since'")
+    -- /reload: logout + login within a few seconds -> keeps running
+    W.Fire("PLAYER_LOGOUT")
+    check(F.IsPaused() and DB_farm().autoPaused, "logout auto-pauses")
+    clock = clock + 5
+    W.Fire("PLAYER_LOGIN")
+    check(F.IsRunning() and not F.IsPaused(), "reload: session continues")
+    check(not DB_farm().autoPaused and not DB_farm().logoutAt, "reload: flags cleared")
+    -- real logout: an hour later -> stays paused, chat note, subtitle says logged out
+    W.Fire("PLAYER_LOGOUT")
+    local e0 = F.Totals().elapsed
+    clock = clock + 3600
+    W.chat = {}
+    W.Fire("PLAYER_LOGIN")
+    local printed = W.chat
+    check(F.IsPaused(), "logout: stays paused after login")
+    if printed then check(contains(table.concat(printed, "\n"), "you logged out"), "chat note at login") end
+    W.Advance(10, 1)
+    eq(F.Totals().elapsed, e0, "offline / paused time not counted")
+    NS.Panel_Update()
+    check(contains(NS.panel.sub:GetText(), "Paused (logged out)"), "subtitle: Paused (logged out)")
+    eq(NS.panel.statBoxes[1].label:GetText(), "PAUSED", "time box says PAUSED")
+    SlashCmdList.QUESTFOCUS("farm resume")
+    check(not F.IsPaused() and not DB_farm().autoPaused, "resume clears the auto-pause")
+    -- a manual pause is not resumed by a reload
+    SlashCmdList.QUESTFOCUS("farm pause")
+    W.Fire("PLAYER_LOGOUT"); clock = clock + 3; W.Fire("PLAYER_LOGIN")
+    check(F.IsPaused(), "manual pause survives a reload")
+    check(not contains(NS.panel.sub:GetText(), "logged out"), "manual pause: plain 'Paused'")
+    SlashCmdList.QUESTFOCUS("farm stop")
+    local sf = F.SummaryFrame()
+    if sf then sf:Hide() end
+    time = realTime
+end)
+
 -- Stop button next to the pause button: same size, ends the session through F.Stop (chat summary +
 -- summary window), works while paused too; hidden without a session.
 test("farm session: stop button", function()
