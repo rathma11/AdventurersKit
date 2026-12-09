@@ -429,6 +429,20 @@ end
 -- ami a mostani fegyverre rafer (fegyvercserenel igy magatol valt kore / olajra).
 -- Optimalizalas: a talalat cache-elve, amig nem valtozik a taska / felszereles (itemGen),
 -- vagy a beallitott item; a taska bejarasa slotonkent masodpercenkent draga volt.
+-- Ismert XP kajak (WoW: Forever, "experience gained from kills is increased by 5%"): gyors ut,
+-- ha a tooltip nem olvashato. A tobbit a leirasbol ismerjuk fel (FoodKind, lent).
+local XP_FOOD_SEED = {
+    [4592] = true, -- Longjaw Mud Snapper
+    [5095] = true, -- Rainbow Fin Albacore
+}
+NS.XP_FOOD_SEED = XP_FOOD_SEED
+-- Ismert XP-s Well Fed buffok (spellId): ezek a sima "Well Fed" nevu buffok XP bonusszal
+local XP_WELLFED_SEED = {
+    [1249519] = true, -- Longjaw Mud Snapper
+}
+local foodKind = {}  -- itemID -> "xp" / "food" / false (FoodKind)
+local foodLevel = {} -- itemID -> szint kovetelmeny a tooltipbol
+local foodInfo = {}  -- itemID -> { name, kind, text, lines, complete } (/ak debug)
 local itemGen, findCache = 0, {}
 -- volt-e meg nem betoltott (nev nelkuli) item a keresesben: csak ekkor erdekel a GET_ITEM_INFO_RECEIVED
 local awaitingInfo = false
@@ -630,11 +644,22 @@ local function Remaining(slot, itemId, auras)
     local learnedId = itemId and QuestFocusDB.buffLearnId[itemId]
     -- XP kaja, aminek a buffja "Well Fed" (pl. Longjaw Mud Snapper): a megtanult spellId szamit,
     -- mert a Well Fed tooltipje nem mindig irja ki az XP-t (es mas kaja Well Fed-je nem XP)
-    if slot.key == "food" and learnedId and learned == L["Well Fed"] then
-        local a = auraById[learnedId]
-        if a and a.duration > 60 then
-            if a.expires == 0 then return math.huge end
-            return a.expires - GetTime()
+    if slot.key == "food" then
+        -- barmelyik XP kaja megtanult buffja (a beallitott kaja mar elfogyhatott, es mast ettel),
+        -- es az ismert XP-s Well Fed spellId-k
+        local function active(id)
+            local a = id and auraById[id]
+            if a and a.duration > 60 then return a.expires == 0 and math.huge or (a.expires - GetTime()) end
+        end
+        for sid in pairs(XP_WELLFED_SEED) do
+            local left = active(sid)
+            if left then return left end
+        end
+        for item, sid in pairs(QuestFocusDB.buffLearnId) do
+            if item == itemId or XP_FOOD_SEED[item] or foodKind[item] == "xp" then
+                local left = active(sid)
+                if left then return left end
+            end
         end
     end
     if learned and (CLASS_SPELL_SET[learned] or (slot.key == "food" and learned == L["Well Fed"] and not learnedId)) then
@@ -884,7 +909,25 @@ end
 -- Buff tanulas: item hasznalat utan az elso uj, hosszu buff lesz az iteme
 local learning
 local function StartLearning(itemId)
-    learning = { itemId = itemId, untilT = GetTime() + 45, before = HelpfulAuras() }
+    local before, beforeIds = HelpfulAuras(), {}
+    for _, a in pairs(before) do if a.spellId then beforeIds[a.spellId] = true end end
+    learning = { itemId = itemId, untilT = GetTime() + 45, before = before, beforeIds = beforeIds }
+end
+NS.BuffsStartLearning = StartLearning
+
+-- Barmelyik kaja a taskabol (jobb klikk / makro): megjegyezzuk, melyik item volt, es a
+-- Well Fed spellId-jat hozza tanuljuk (igy tudjuk, hogy a rajtad levo Well Fed XP kajabol jott-e)
+local function OnUseContainerItem(bag, slot)
+    local ok, id = pcall(GetItemID, bag, slot)
+    if not ok or not id then return end
+    local okI, _, _, _, _, _, classID, subID = pcall(GetItemInfoInstant, id)
+    if okI and classID == 0 and subID == 5 then StartLearning(id) end
+end
+if hooksecurefunc then
+    if C_Container and C_Container.UseContainerItem then
+        pcall(hooksecurefunc, C_Container, "UseContainerItem", OnUseContainerItem)
+    end
+    if rawget(_G, "UseContainerItem") then pcall(hooksecurefunc, "UseContainerItem", OnUseContainerItem) end
 end
 
 local function CheckLearning()
@@ -906,11 +949,14 @@ local function CheckLearning()
     for _, s in ipairs(SLOTS) do
         for _, n in ipairs(s.spells or {}) do skip[n] = true end
     end
-    for id, n in pairs(DB().buffLearn) do if id ~= learning.itemId then skip[n] = true end end
+    -- (a "Well Fed" nev kozos sok kajanal: az nem kizaro, a spellId kulonbozteti meg)
+    for id, n in pairs(DB().buffLearn) do if id ~= learning.itemId and n ~= L["Well Fed"] then skip[n] = true end end
     -- barmelyik class buff (minden classe, pl. paladin blessing), es csak sajat buff tanulhato meg
     for n in pairs(CLASS_SPELL_SET) do skip[n] = true end
     for name, a in pairs(HelpfulAuras()) do
-        if not learning.before[name] and not skip[name] and a.mine ~= false and a.duration >= 300 then
+        local new = not learning.before[name]
+            or (a.spellId and learning.beforeIds and not learning.beforeIds[a.spellId])
+        if new and not skip[name] and a.mine ~= false and a.duration >= 300 then
             DB().buffLearn[learning.itemId] = name
             QuestFocusDB.buffLearnId[learning.itemId] = a.spellId
             NS.Debug("buffs", "learned: item %s gives the buff %s (%s)", tostring(learning.itemId), tostring(name),
@@ -946,8 +992,28 @@ NS.BuffDebugLines = function()
         if ok then
             out[#out + 1] = ("  food in bags: XP %s | other %s"):format(
                 #xp > 0 and table.concat(xp, ", ") or "-", #other > 0 and table.concat(other, ", ") or "-")
+            -- kajankent: mi dontott (nev, tipus, szint, a kiolvasott szoveg)
+            local ids = {}
+            for _, id in ipairs(xp) do ids[#ids + 1] = id end
+            for _, id in ipairs(other) do ids[#ids + 1] = id end
+            for _, id in ipairs(ids) do
+                local f = NS.FoodInfo and NS.FoodInfo[id]
+                out[#out + 1] = ("    food %d %s: %s%s, req %s, %s lines%s: %s"):format(id,
+                    tostring(f and f.name or GetItemInfo(id) or "?"), tostring(f and f.kind or "?"),
+                    XP_FOOD_SEED[id] and " (known XP food)" or "", tostring(select(5, GetItemInfo(id)) or "?"),
+                    tostring(f and f.lines or "?"), f and not f.complete and " INCOMPLETE" or "",
+                    (f and f.text or "-"):sub(1, 240))
+            end
         end
     end
+    -- megtanult kaja buffok (item -> Well Fed spellId), es melyik szamit XP-nek
+    local learnedTxt = {}
+    for item, sid in pairs(QuestFocusDB.buffLearnId or {}) do
+        local isXP = XP_FOOD_SEED[item] or foodKind[item] == "xp"
+        learnedTxt[#learnedTxt + 1] = ("%s=%s(%s)%s"):format(tostring(item), tostring(DB().buffLearn[item]),
+            tostring(sid), isXP and " XP" or "")
+    end
+    out[#out + 1] = "  learned item buffs: " .. (#learnedTxt > 0 and table.concat(learnedTxt, ", ") or "-")
     -- XP kaja keresese: minden 60 mp-nel hosszabb buff, XP-e, es mit olvastunk ki belole
     for name, a in pairs(auras) do
         if a.duration > 60 then
@@ -1703,6 +1769,7 @@ ev:SetScript("OnEvent", function(_, event, unit)
         if NS.ClearFoodCache then NS.ClearFoodCache() end
         Soon()
     elseif event == "GET_ITEM_INFO_RECEIVED" then
+        if NS.FoodRetryNow and NS.FoodRetryNow() then Soon() end
         -- mas addonok (pl. AllTheThings) miatt folyamatosan johet: csak ha mi varunk itemre
         if not awaitingInfo then return end
         awaitingInfo = false
@@ -1724,14 +1791,6 @@ end)
 -- (amiknek a leirasaban "experience" / "XP" van elol, utana a tobbi etel/ital)
 ---------------------------------------------------------------------------
 local scanTip = CreateFrame("GameTooltip", "QuestFocusScanTip", nil, "GameTooltipTemplate")
--- Ismert XP kajak (WoW: Forever, "experience gained from kills is increased by 5%"): gyors ut,
--- ha a tooltip nem olvashato. A tobbit a leirasbol ismerjuk fel.
-local XP_FOOD_SEED = {
-    [4592] = true, -- Longjaw Mud Snapper
-    [5095] = true, -- Rainbow Fin Albacore
-}
-NS.XP_FOOD_SEED = XP_FOOD_SEED
-
 -- Az item teljes szovege: C_TooltipInfo (ha van), a rejtett tooltip (taska slot, majd item ID),
 -- es a "Use:" spell leirasa. Barmelyik forras hibazhat / lehet ures ezen a kliensen.
 local function TooltipText(bag, slot, id)
@@ -1739,6 +1798,7 @@ local function TooltipText(bag, slot, id)
     local function addLines(data)
         for _, l in ipairs(type(data) == "table" and data.lines or {}) do
             if type(l.leftText) == "string" then parts[#parts + 1] = l.leftText end
+            if type(l.rightText) == "string" and l.rightText ~= "" then parts[#parts + 1] = l.rightText end
         end
     end
     if C_TooltipInfo then
@@ -1778,9 +1838,16 @@ local function TooltipText(bag, slot, id)
     return table.concat(parts, "\n"), #parts
 end
 
--- itemID -> "xp" / "food" / false (nem kaja); csak akkor jegyezzuk meg, ha volt rendes szoveg
-local foodKind = {}
-local foodLevel = {} -- itemID -> szint kovetelmeny a tooltipbol
+-- XP bonusz a szovegben (kisbetusen): "experience gained from kills", "% experience", "XP", "exp."
+local function HasXPText(tip)
+    return tip:find("experience", 1, true) ~= nil or tip:find("%f[%w]xp%f[%W]") ~= nil
+        or tip:find("%d+%%%s*exp%f[%W]") ~= nil or tip:find("%f[%w]exp%.") ~= nil
+end
+NS.BuffsHasXPText = HasXPText
+
+-- itemID -> "xp" / "food" / false (nem kaja). Csak teljes szovegbol (van "Use:" sor vagy spell
+-- leiras) jegyezzuk meg a nem-XP eredmenyt; csonka tooltip: kesobb ujra nezzuk.
+local foodIncomplete = false
 local function FoodKind(bag, s, id)
     if foodKind[id] ~= nil then return foodKind[id] end
     local _, _, _, _, _, classID, subID = GetItemInfoInstant(id)
@@ -1790,14 +1857,19 @@ local function FoodKind(bag, s, id)
     if classID ~= 0 then return false end
     local text, lines = TooltipText(bag, s, id)
     local tip = text:lower()
-    local isFood = subID == 5 or tip:find("while eating", 1, true) or tip:find("well fed", 1, true)
-    local isXP = tip:find("experience", 1, true) or tip:find("%f[%w]xp%f[%W]")
+    local useWord = (type(ITEM_SPELL_TRIGGER_ONUSE) == "string" and ITEM_SPELL_TRIGGER_ONUSE or "Use:"):lower()
+    local complete = tip:find(useWord, 1, true) ~= nil or tip:find("restores", 1, true) ~= nil
+    local isFood = subID == 5 or tip:find("while eating", 1, true) or tip:find("while drinking", 1, true)
+        or tip:find("well fed", 1, true)
+    local isXP = HasXPText(tip)
     local kind = (isFood and isXP and "xp") or (isFood and "food") or false
     -- szint kovetelmeny a tooltipbol is ("Requires Level 5"), ha a GetItemInfo nem adja
     local req = text:match("[Rr]equires [Ll]evel (%d+)")
     if req then foodLevel[id] = tonumber(req) end
-    -- ures / csonka tooltip (meg nem toltott be): nem jegyezzuk meg, kesobb ujra nezzuk
-    if kind == "xp" or lines >= 3 then foodKind[id] = kind end
+    local okN, name = pcall(GetItemInfo, id)
+    foodInfo[id] = { name = okN and name or nil, kind = kind, text = text:gsub("\n", " / "), lines = lines,
+                     complete = complete }
+    if kind == "xp" or complete then foodKind[id] = kind else foodIncomplete = true end
     return kind
 end
 
@@ -1807,10 +1879,12 @@ local function ReqLevel(id)
 end
 
 local foodCache -- { xp, other }: taska valtozasig (BAG_UPDATE_DELAYED torli)
+local foodRetries = 0 -- csonka tooltip: par mp mulva ujra (taska valtozaskor ujraindul)
 local function FoodCandidates()
     if foodCache then return foodCache[1], foodCache[2] end
     local xp, other, seen = {}, {}, {}
     local myLevel = UnitLevel("player") or 0
+    foodIncomplete = false
     for bag = 0, 4 do
         for s = 1, (GetSlots(bag) or 0) do
             local id = GetItemID(bag, s)
@@ -1833,10 +1907,20 @@ local function FoodCandidates()
         return a < b
     end)
     foodCache = { xp, other }
+    if foodIncomplete and foodRetries < 5 and C_Timer and C_Timer.After then
+        foodRetries = foodRetries + 1
+        C_Timer.After(3, function()
+            foodCache = nil
+            if NS.RebuildBuffBar then NS.RebuildBuffBar() end
+        end)
+    end
     return xp, other
 end
 NS.FoodCandidates = FoodCandidates
-NS.ClearFoodCache = function() foodCache = nil end
+NS.ClearFoodCache = function() foodCache, foodRetries = nil, 0 end
+NS.FoodInfo = foodInfo
+-- GET_ITEM_INFO_RECEIVED: ha csonka volt valamelyik kaja tooltipje, ujra nezzuk (a cache torlesevel)
+NS.FoodRetryNow = function() if foodIncomplete then foodCache = nil return true end end
 
 local picker = CreateFrame("Frame", "QuestFocusFoodPicker", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
 picker:SetSize(280, 80)

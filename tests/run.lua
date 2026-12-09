@@ -1620,6 +1620,66 @@ test("buffs: XP food found by its tooltip text (any Forever XP food)", function(
     NS.ClearFoodCache()
 end)
 
+test("buffs: XP food text variants, incomplete tooltips, Well Fed from any XP food", function()
+    local has = NS.BuffsHasXPText
+    check(has ~= nil, "Buffs exports BuffsHasXPText")
+    if not has then return end
+    check(has("additionally, experience gained from kills is increased by 5%."), "Forever wording")
+    check(has("gain 5% xp from kills"), "XP")
+    check(has("+5% exp from kills"), "% exp")
+    check(not has("restores 552 health over 21 sec. you will become well fed and gain 6 spirit"), "plain Well Fed food")
+    check(not has("expert cookbook"), "no false hit on 'expert'")
+
+    local saveContents, saveTip = W.contents, C_TooltipInfo.GetBagItem
+    local tip = { [8811] = { "Odd Stew" } } -- first only the name line: not loaded yet
+    C_TooltipInfo.GetBagItem = function(bag, slot)
+        local it = W.contents[bag] and W.contents[bag][slot]
+        local lines = {}
+        for _, s in ipairs(it and tip[it.id] or {}) do lines[#lines + 1] = { leftText = s } end
+        return { lines = lines }
+    end
+    W.contents = { [0] = { size = 2, { id = 8811, count = 2 } } }
+    for b = 1, 4 do W.contents[b] = { size = 0 } end
+    NS.ClearFoodCache()
+    local xp, other = NS.FoodCandidates()
+    eq(#xp, 0, "incomplete tooltip: not XP yet")
+    eq(other[1], 8811, "still listed as food")
+    local text = table.concat(NS.BuffDebugLines(), "\n")
+    check(contains(text, "food 8811 Item 8811: food") and contains(text, "INCOMPLETE"), "debug shows why: " .. text)
+    -- the text loads later: the negative result wasn't cached
+    tip[8811] = { "Odd Stew", "Use: Restores 500 health over 21 sec. Must remain seated while eating. "
+        .. "Additionally, experience gained from kills is increased by 5%." }
+    W.Fire("GET_ITEM_INFO_RECEIVED", 8811, true)
+    xp = NS.FoodCandidates()
+    eq(xp[1], 8811, "recognized once the tooltip is complete")
+
+    -- Well Fed with an unknown spellId, learned from eating an XP food from the bags
+    local c = NS.CharDB()
+    local saveFood = c.buffItems.food
+    c.buffItems.food = 4592 -- the set one is used up
+    W.items = W.items or {}
+    W.items[4592] = 0
+    QuestFocusDB.buffLearn[8811], QuestFocusDB.buffLearnId[8811] = nil, nil
+    W.player.auras = {}
+    W.Advance(1)
+    C_Container.UseContainerItem(0, 1) -- right-click from the bags
+    W.Advance(10)
+    W.player.auras = { { name = "Well Fed", spellId = 1248421, duration = 900, expires = W.time + 900, noSource = true } }
+    W.Fire("UNIT_AURA", "player")
+    eq(QuestFocusDB.buffLearnId[8811], 1248421, "Well Fed spellId learned for the food eaten from the bags")
+    W.Advance(1)
+    local line = ""
+    for _, l in ipairs(NS.BuffDebugLines()) do if contains(l, "XP food:") then line = l end end
+    check(not contains(line, "none"), "XP food row satisfied by that Well Fed: " .. line)
+    check(contains(table.concat(NS.BuffDebugLines(), "\n"), "8811=Well Fed(1248421) XP"), "learned list in debug")
+    W.player.auras = {}
+    W.Fire("UNIT_AURA", "player")
+    QuestFocusDB.buffLearn[8811], QuestFocusDB.buffLearnId[8811] = nil, nil
+    c.buffItems.food = saveFood
+    W.contents, C_TooltipInfo.GetBagItem = saveContents, saveTip
+    NS.ClearFoodCache()
+end)
+
 test("buffs: paladin Blessing row counts only your own blessing", function()
     local H = NS.BuffsTestHooks
     check(H ~= nil, "Buffs exports BuffsTestHooks")
