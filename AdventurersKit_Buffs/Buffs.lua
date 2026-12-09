@@ -503,14 +503,14 @@ NS.BuffsAuraMine = AuraMine -- tests\run.lua
 local function ReadAuras()
     local out, byId = {}, {}
     for i = 1, 40 do
-        local ok, name, count, duration, expires, spellId, src, _
+        local ok, name, count, duration, expires, spellId, src, inst, _
         if C_UnitAuras and C_UnitAuras.GetAuraDataByIndex then
             local a
             ok, a = pcall(C_UnitAuras.GetAuraDataByIndex, "player", i, "HELPFUL")
             if not ok then return nil end
             if not a then break end
             ok = pcall(function()
-                name, count, duration, expires, spellId, src = a.name, a.applications, a.duration, a.expirationTime, a.spellId, a.sourceUnit
+                name, count, duration, expires, spellId, src, inst = a.name, a.applications, a.duration, a.expirationTime, a.spellId, a.sourceUnit, a.auraInstanceID
             end)
             if not ok then return nil end
         else
@@ -523,7 +523,7 @@ local function ReadAuras()
             -- szamit az itemes sorokhoz es nem "tanulodik meg" item buffkent
             local mine = AuraMine(src, name)
             local a = { duration = tonumber(duration) or 0, expires = tonumber(expires) or 0, count = tonumber(count) or 0,
-                        index = i, spellId = tonumber(spellId), name = name, mine = mine }
+                        index = i, spellId = tonumber(spellId), name = name, mine = mine, instance = inst }
             if not mine then
                 -- ki tette rad (pl. a masik paladin neve a blessing sorhoz); secret: nincs nev
                 local okN, who = pcall(function() return type(src) == "string" and UnitName(src) or nil end)
@@ -548,41 +548,80 @@ end
 local auraTip = CreateFrame("GameTooltip", "QuestFocusAuraTip", nil, "GameTooltipTemplate")
 local xpAuraCache = {}
 local xpAuraText = {} -- debug: mit olvastunk ki (spellId -> szoveg)
+local xpAuraSrc = {}  -- debug: honnan (spellId -> "tooltip 2 lines, desc -")
+
+-- XP bonusz a szovegben (kisbetusen): "experience gained from kills", "% experience", "XP", "exp."
+local function HasXPText(tip)
+    return tip:find("experience", 1, true) ~= nil or tip:find("%f[%w]xp%f[%W]") ~= nil
+        or tip:find("%d+%%%s*exp%f[%W]") ~= nil or tip:find("%f[%w]exp%.") ~= nil
+end
+NS.BuffsHasXPText = HasXPText
+
+-- A buff szovege: a tooltipje (C_TooltipInfo, kulonben a rejtett tooltip, minden sor) es a
+-- spell leirasa. Masodik ertek: volt-e leiras (enelkul a "nem XP" nem vegleges).
 local function AuraText(a)
-    local text = ""
-    -- 1) a buff tooltipje
+    local parts, tipLines, desc = {}, 0, ""
+    local function add(t) if type(t) == "string" and t ~= "" then parts[#parts + 1] = t; tipLines = tipLines + 1 end end
     pcall(function()
-        auraTip:SetOwner(WorldFrame, "ANCHOR_NONE")
-        auraTip:ClearLines()
-        auraTip:SetUnitBuff("player", a.index)
-        for i = 1, auraTip:NumLines() do
-            local fs = _G["QuestFocusAuraTipTextLeft" .. i]
-            local t = fs and fs:GetText()
-            if type(t) == "string" then text = text .. "\n" .. t end
-        end
-        auraTip:Hide()
+        local data = C_TooltipInfo and (
+            (a.instance and C_TooltipInfo.GetUnitBuffByAuraInstanceID
+                and C_TooltipInfo.GetUnitBuffByAuraInstanceID("player", a.instance))
+            or (C_TooltipInfo.GetUnitAura and C_TooltipInfo.GetUnitAura("player", a.index, "HELPFUL")))
+        for _, l in ipairs(type(data) == "table" and data.lines or {}) do add(l.leftText); add(l.rightText) end
     end)
-    -- 2) a spell leirasa (a buff tooltip nem mindig irja ki az XP reszt)
+    if tipLines == 0 then
+        pcall(function()
+            auraTip:SetOwner(WorldFrame, "ANCHOR_NONE")
+            auraTip:ClearLines()
+            auraTip:SetUnitBuff("player", a.index)
+            for i = 1, auraTip:NumLines() do
+                local fs = _G["QuestFocusAuraTipTextLeft" .. i]
+                add(fs and fs:GetText())
+            end
+            auraTip:Hide()
+        end)
+    end
     pcall(function()
         local d = (C_Spell and C_Spell.GetSpellDescription and C_Spell.GetSpellDescription(a.spellId))
             or (GetSpellDescription and GetSpellDescription(a.spellId))
-        if type(d) == "string" then text = text .. "\n" .. d end
+        if type(d) == "string" then desc = d end
     end)
-    return text
+    if desc ~= "" then parts[#parts + 1] = desc end
+    -- a buff tooltipje leirassal: nev + leiras + hatralevo ido (3+ sor)
+    local hasDesc = desc ~= "" or tipLines >= 3
+    xpAuraSrc[a.spellId] = ("tooltip %d lines, desc %s"):format(tipLines, desc ~= "" and (#desc .. " chars") or "-")
+    return table.concat(parts, "\n"), hasDesc
 end
+
+local spellRetry = {} -- spellId -> hanyszor kertuk mar a betoltest
 local function IsXPAura(a)
     if not a or not a.spellId or a.spellId == 429959 then return false end
+    -- korabban (barmelyik karakteren) XP-snek talalt Well Fed
+    if QuestFocusDB.xpWellFedIds and QuestFocusDB.xpWellFedIds[a.spellId] then return true end
     local cached = xpAuraCache[a.spellId]
     if cached ~= nil then return cached end
     if InCombatLockdown() or not a.index then return false end
-    local text = AuraText(a)
-    local lower = text:lower()
+    local text, hasDesc = AuraText(a)
     -- pl. Well Fed: "experience gained from kills increased by 5%"
-    local isXP = lower:find("experience", 1, true) ~= nil or lower:find("%f[%w]xp%f[%W]") ~= nil
+    local isXP = HasXPText(text:lower())
     xpAuraText[a.spellId] = text:gsub("\n", " / ")
-    -- ha a leiras meg nem toltott be (csak a nev sor jott), a "nem XP"-t nem jegyezzuk meg
-    local _, lines = text:gsub("\n", "")
-    if isXP or lines >= 2 then xpAuraCache[a.spellId] = isXP end
+    if isXP then
+        xpAuraCache[a.spellId] = true
+        QuestFocusDB.xpWellFedIds = QuestFocusDB.xpWellFedIds or {}
+        QuestFocusDB.xpWellFedIds[a.spellId] = true
+    elseif hasDesc then
+        xpAuraCache[a.spellId] = false
+    else
+        -- a leiras meg nem toltott be: kerjuk, es kesobb ujra nezzuk (SPELL_DATA_LOAD_RESULT / par mp)
+        spellRetry[a.spellId] = (spellRetry[a.spellId] or 0) + 1
+        xpAuraSrc[a.spellId] = xpAuraSrc[a.spellId] .. " (loading, try " .. spellRetry[a.spellId] .. ")"
+        if spellRetry[a.spellId] <= 3 then
+            pcall(function() if C_Spell and C_Spell.RequestLoadSpellData then C_Spell.RequestLoadSpellData(a.spellId) end end)
+            if C_Timer and C_Timer.After then
+                C_Timer.After(2, function() if NS.RebuildBuffBar then NS.RebuildBuffBar() end end)
+            end
+        end
+    end
     return isXP
 end
 
@@ -1018,8 +1057,9 @@ NS.BuffDebugLines = function()
     for name, a in pairs(auras) do
         if a.duration > 60 then
             local xp = IsXPAura(a)
-            out[#out + 1] = ("  aura %s (%s) %ds mine=%s xp=%s: %s"):format(name, tostring(a.spellId),
+            out[#out + 1] = ("  aura %s (%s) %ds mine=%s xp=%s [%s]: %s"):format(name, tostring(a.spellId),
                 math.floor(a.duration), tostring(a.mine), tostring(xp),
+                tostring(a.spellId and xpAuraSrc[a.spellId] or (QuestFocusDB.xpWellFedIds and QuestFocusDB.xpWellFedIds[a.spellId] and "remembered XP" or "-")),
                 (a.spellId and xpAuraText[a.spellId] or "-"):sub(1, 160))
         end
     end
@@ -1713,6 +1753,7 @@ ev:RegisterEvent("PLAYER_REGEN_ENABLED")
 ev:RegisterEvent("UNIT_AURA")
 ev:RegisterEvent("UNIT_INVENTORY_CHANGED")
 ev:RegisterEvent("GET_ITEM_INFO_RECEIVED")
+pcall(ev.RegisterEvent, ev, "SPELL_DATA_LOAD_RESULT") -- a Well Fed leirasa betoltott: ujra nezzuk
 ev:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
 -- talent valtas / respec / kettos spec csere: a spec sorok (pl. Righteous Fury) ujra
 -- (nem minden kliensen letezik mindegyik esemeny: vedetten)
@@ -1767,6 +1808,8 @@ ev:SetScript("OnEvent", function(_, event, unit)
     elseif event == "BAG_UPDATE_DELAYED" then
         itemGen = itemGen + 1
         if NS.ClearFoodCache then NS.ClearFoodCache() end
+        Soon()
+    elseif event == "SPELL_DATA_LOAD_RESULT" then
         Soon()
     elseif event == "GET_ITEM_INFO_RECEIVED" then
         if NS.FoodRetryNow and NS.FoodRetryNow() then Soon() end
@@ -1837,13 +1880,6 @@ local function TooltipText(bag, slot, id)
     end
     return table.concat(parts, "\n"), #parts
 end
-
--- XP bonusz a szovegben (kisbetusen): "experience gained from kills", "% experience", "XP", "exp."
-local function HasXPText(tip)
-    return tip:find("experience", 1, true) ~= nil or tip:find("%f[%w]xp%f[%W]") ~= nil
-        or tip:find("%d+%%%s*exp%f[%W]") ~= nil or tip:find("%f[%w]exp%.") ~= nil
-end
-NS.BuffsHasXPText = HasXPText
 
 -- itemID -> "xp" / "food" / false (nem kaja). Csak teljes szovegbol (van "Use:" sor vagy spell
 -- leiras) jegyezzuk meg a nem-XP eredmenyt; csonka tooltip: kesobb ujra nezzuk.

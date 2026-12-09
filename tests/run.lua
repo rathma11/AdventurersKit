@@ -1680,6 +1680,41 @@ test("buffs: XP food text variants, incomplete tooltips, Well Fed from any XP fo
     NS.ClearFoodCache()
 end)
 
+test("buffs: an active Well Fed counts by its spell description (no eating watched)", function()
+    local WF = 1248999
+    local saveDesc = C_Spell.GetSpellDescription
+    local desc = "" -- not loaded yet
+    C_Spell.GetSpellDescription = function(id) if id == WF then return desc end return "" end
+    QuestFocusDB.xpWellFedIds = QuestFocusDB.xpWellFedIds or {}
+    QuestFocusDB.xpWellFedIds[WF] = nil
+    local function foodLine()
+        W.Advance(1)
+        for _, l in ipairs(NS.BuffDebugLines()) do if contains(l, "XP food:") then return l end end
+        return ""
+    end
+    W.player.auras = { { name = "Well Fed", spellId = WF, duration = 900, expires = W.time + 900, noSource = true } }
+    W.Fire("UNIT_AURA", "player")
+    check(contains(foodLine(), "none"), "description not loaded: not counted yet")
+    local text = table.concat(NS.BuffDebugLines(), "\n")
+    check(contains(text, "aura Well Fed (1248999)") and contains(text, "loading"), "debug shows the source: " .. text)
+    -- the description loads: no negative was cached, so it's counted now and remembered
+    desc = "Increases spell damage by 1. Experience gained from kills is increased by 5%."
+    W.Fire("SPELL_DATA_LOAD_RESULT", WF, true)
+    check(not contains(foodLine(), "none"), "XP Well Fed counts")
+    eq(QuestFocusDB.xpWellFedIds[WF], true, "remembered account-wide")
+    -- a plain Well Fed with a full description stays non-XP
+    local PLAIN = 1248998
+    C_Spell.GetSpellDescription = function(id) if id == PLAIN then return "Increases Spirit by 6." end return "" end
+    W.player.auras = { { name = "Well Fed", spellId = PLAIN, duration = 900, expires = W.time + 900, noSource = true } }
+    W.Fire("UNIT_AURA", "player")
+    check(contains(foodLine(), "none"), "plain Well Fed: still missing")
+    eq(QuestFocusDB.xpWellFedIds[PLAIN], nil, "not remembered")
+    W.player.auras = {}
+    W.Fire("UNIT_AURA", "player")
+    C_Spell.GetSpellDescription = saveDesc
+    QuestFocusDB.xpWellFedIds[WF] = nil
+end)
+
 test("buffs: paladin Blessing row counts only your own blessing", function()
     local H = NS.BuffsTestHooks
     check(H ~= nil, "Buffs exports BuffsTestHooks")
