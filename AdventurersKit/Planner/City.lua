@@ -200,6 +200,7 @@ cScroll:SetScript("OnMouseWheel", function(self, delta)
 end)
 
 local cityRows = {}
+city.rows = cityRows -- (a tesztekhez: a dungeon quest sorok ellenorzese)
 local function CityRow(i)
     local r = cityRows[i]
     if r then return r end

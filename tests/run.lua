@@ -742,6 +742,50 @@ test("dungeon wings: split lists, quest -> wing mapping", function()
     NS.ResetQuestWings()
 end)
 
+-- Arriving in town, the city list shows dungeon quests nearby: a tinted row with the dungeon tag
+-- (multi-wing dungeons by wing), its "Start dungeon" button, and the "Dungeon quests" button that
+-- opens the dungeon list. Must keep working after dungeon prep / dungeon mode were removed.
+test("city list: dungeon quest rows on arriving in town (wings)", function()
+    local city = _G.QuestFocusCityList
+    local AQ = Q.modules.AvailableQuests
+    local oldAvail = AQ.__availableQuests
+    Q.NPC(9910, "Town SM Giver", 12, { { 30, 80 } })
+    Q.Quest({ id = 1049, name = "Compendium of the Fallen", zone = 796, starter = 9910, finisher = 9910, level = 20 })
+    Q.Quest({ id = 9811, name = "Town Errand", zone = 12, starter = 9910, finisher = 9910, level = 20 })
+    NS.ResetQuestWings()
+    AQ.__availableQuests = { [1049] = true, [9811] = true }
+    local function arrive(resting)
+        W.MovePlayer(1429, 0.30, 0.80)
+        W.player.resting, W.player.auras, W.player.onTaxi = resting, {}, false
+        W.Fire("PLAYER_UPDATE_RESTING")
+        W.Advance(9)
+    end
+    arrive(false)
+    if city:IsShown() then NS.ToggleCityList() end
+    arrive(true)
+    eq(city:IsShown(), true, "arriving in town opens the city list")
+    local dRow, plain
+    for _, r in ipairs(city.rows or {}) do
+        if r:IsShown() and r.data and r.data.qid == 1049 then dRow = r end
+        if r:IsShown() and r.data and r.data.qid == 9811 then plain = r end
+    end
+    check(dRow, "the dungeon quest has a row")
+    check(dRow and dRow.dBtn:IsShown(), "...with the Start dungeon button")
+    eq(dRow and dRow.dBtn.dungeon, "Scarlet Monastery: Library", "...for its wing")
+    check(dRow and contains(dRow.text:GetText(), "Scarlet Monastery: Library"), "...and the wing in its dungeon tag")
+    check(plain and not plain.dBtn:IsShown(), "a normal quest has no dungeon button")
+    check(city.dungeonBtn:IsShown(), "the Dungeon quests button is shown")
+    city.dungeonBtn:GetScript("OnClick")(city.dungeonBtn)
+    check(_G.QuestFocusDungeonList:IsShown(), "...and opens the dungeon list")
+    NS.ToggleDungeonList()
+    dRow.dBtn:GetScript("OnEnter")(dRow.dBtn)
+    if city:IsShown() then NS.ToggleCityList() end
+    AQ.__availableQuests = oldAvail
+    arrive(false)
+    W.MovePlayer(1429, 0.50, 0.55)
+    NS.ResetQuestWings()
+end)
+
 -- 0.7.4: the "Dungeons for your level" popup lists Forever's own dungeons (The Drowned City at
 -- 35-42 was missing for a level 36 character) and the classic ones whose quests Questie files
 -- under another area ID (Razorfen Kraul quests are 1717, Uldaman 1517: they showed 0 quests)
