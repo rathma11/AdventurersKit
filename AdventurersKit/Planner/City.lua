@@ -2,7 +2,7 @@ local ADDON_NAME, NS = ...
 local L = NS.L
 NS.P = NS.P or {}
 local P = NS.P
-local announced, BuildPickups, EstimateQuestTime, FormatTime, NEARBY_RADIUS, qpop, ShowQuestPopup, state = P.announced, P.BuildPickups, P.EstimateQuestTime, P.FormatTime, P.NEARBY_RADIUS, P.qpop, P.ShowQuestPopup, P.state
+local announced, BuildPickups, NEARBY_RADIUS, qpop, ShowQuestPopup, state = P.announced, P.BuildPickups, P.NEARBY_RADIUS, P.qpop, P.ShowQuestPopup, P.state
 
 local CITY_RADIUS, CITY_MAX, CITY_VISIBLE, CITY_ROW_H = 600, 40, 12, 19
 local CITY_W = 500 -- alap; a felhasznalo atmeretezheti (QuestFocusDB.citySize = { w, rows })

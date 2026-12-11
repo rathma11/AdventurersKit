@@ -2,7 +2,7 @@ local ADDON_NAME, NS = ...
 local L = NS.L
 NS.P = NS.P or {}
 local P = NS.P
-local KillPace, PICKUP_LEN, ROUTE_LEN = P.KillPace, P.PICKUP_LEN, P.ROUTE_LEN
+local PICKUP_LEN, ROUTE_LEN = P.PICKUP_LEN, P.ROUTE_LEN
 
 ---------------------------------------------------------------------------
 -- Vilagkoordinatak cache-elve (spawnok nem valtoznak)
@@ -406,14 +406,6 @@ local function BuildPickups(pc, px, py, maxN)
     return list
 end
 
--- Felveheto quest becsult hossza (a DB-ben nincs darabszam, ezert durva becsles):
--- mob objective ~8 kill, item ~6 db (drop rate-tel), object ~30 mp, egyeb/beszelgetes ~1 perc.
--- Ha nem lehet ertelmesen becsulni (battleground, honor mark, olyan item, aminek nem
--- ismerjuk a forrasat), nil-t ad: inkabb "?" latszik, mint egy felrevezeto 3 perc.
-local BG_ZONES = { [2597] = true, [3277] = true, [3358] = true } -- Alterac Valley, Warsong Gulch, Arathi Basin
-local BG_SORTS = { [-25] = true }                                -- QuestSort: Battlegrounds
-local BG_ITEMS = { [20558] = true, [20559] = true, [20560] = true } -- WSG / AB / AV Mark of Honor
-
 -- Dungeon / raid questek: a Questie zoneOrSort a dungeon area ID-ja. Teljes nev + raid-e.
 local DUNGEONS = {
     [2437] = "Ragefire Chasm", [718] = "Wailing Caverns", [1581] = "The Deadmines", [209] = "Shadowfang Keep",
@@ -466,53 +458,6 @@ NS.DungeonTag = function(q, qid)
     return raid and ("|cffc070ff[" .. L["Raid"] .. ": " .. name .. "]|r ")
         or ("|cffff7040[" .. L["Dungeon"] .. ": " .. name .. "]|r ")
 end
-local function EstimateQuestTime(q)
-    if type(q) ~= "table" then return nil, "?" end
-    local zs = tonumber(q.zoneOrSort)
-    if zs and (BG_ZONES[zs] or BG_SORTS[zs]) then return nil, "battleground" end
-    local pace = KillPace()
-    local DB = NS.Module("QuestieDB")
-    local total, any = 0, false
-    for _, o in ipairs(type(q.ObjectiveData) == "table" and q.ObjectiveData or {}) do
-        any = true
-        if o.Type == "monster" or o.Type == "killcredit" then
-            total = total + 8 * pace
-        elseif o.Type == "item" then
-            if BG_ITEMS[o.Id] then return nil, "battleground" end
-            local best, fromObject
-            if DB and type(DB.GetItem) == "function" then
-                local ok, item = pcall(DB.GetItem, DB, o.Id)
-                if ok and type(item) == "table" and type(item.Sources) == "table" then
-                    for _, src in ipairs(item.Sources) do
-                        if src.Type == "monster" and not src.Vendor and type(DB.GetItemDroprate) == "function" then
-                            local ok2, rate = pcall(DB.GetItemDroprate, o.Id, src.Id)
-                            if ok2 and type(rate) == "table" then rate = rate[1] end
-                            rate = tonumber(rate)
-                            if rate and rate > 0 and (not best or rate > best) then best = rate end
-                        elseif src.Type == "object" then
-                            fromObject = true
-                        end
-                    end
-                end
-            end
-            if best then
-                total = total + (6 * 100 / math.min(best, 100)) * pace
-            elseif fromObject then
-                total = total + 6 * 30
-            else
-                -- nem tudjuk, honnan jon (vendor, crafting, BG, mas quest jutalma...)
-                return nil, "unknown source"
-            end
-        elseif o.Type == "object" then
-            total = total + 30
-        else
-            total = total + 60
-        end
-    end
-    if not any then total = 60 end -- beszelgetos / kezbesito quest
-    return total
-end
-NS.EstimateQuestTime = EstimateQuestTime
 
 ---------------------------------------------------------------------------
 -- Quest item a bankban: a bank tartalmat csak nyitott banknal lehet olvasni, ezert a
@@ -586,5 +531,5 @@ NS.BANK_ICON = "|TInterface\\Minimap\\Tracking\\Banker:12:12|t"
 
 
 -- belso exportok a tobbi core fajlnak
-NS.P.BuildPickups, NS.P.BuildRoute, NS.P.EstimateQuestTime, NS.P.Nearest = BuildPickups, BuildRoute, EstimateQuestTime, Nearest
+NS.P.BuildPickups, NS.P.BuildRoute, NS.P.Nearest = BuildPickups, BuildRoute, Nearest
 NS.P.SourcePoints, NS.P.QuestStarters, NS.P.PickupOk = SourcePoints, QuestStarters, PickupOk

@@ -37,14 +37,14 @@ function TT.Finish(tt, ...)
     tt:Show()
 end
 
--- Haladas szoveg a jobb oldalra: "3/5 · ~10m" vagy "leadhato"
-function TT.Progress(objs, isComplete)
+-- Haladas szoveg a jobb oldalra: "3/5 · ~10m" vagy "leadhato" (noEta: ido nelkul, pl. az utvonal sorain)
+function TT.Progress(objs, isComplete, noEta)
     if isComplete then return "|cff33ff99" .. L["ready to turn in"] .. "|r" end
     local done, total = 0, 0
     for _, o in ipairs(objs or {}) do
         if not o.turnIn then total = total + 1; if o.completed then done = done + 1 end end
     end
-    local eta = NS.QuestEta and NS.QuestEta(objs)
+    local eta = not noEta and NS.QuestEta and NS.QuestEta(objs)
     return ("%d/%d"):format(done, total) .. (eta and ("  ·  " .. eta) or "")
 end
 

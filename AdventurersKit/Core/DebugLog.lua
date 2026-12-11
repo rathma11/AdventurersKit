@@ -46,7 +46,7 @@ local SECTIONS = {
     { key = "general", title = "General", desc = "Version, Questie, other addons, settings, Lua errors" },
     { key = "target", title = "Targeting / AKit macro", desc = "Quest, wanted mobs, nameplate pick, ping reason, target, macro" },
     { key = "marker", title = "Markers / arrow / spawns", desc = "Waypoint, own arrow, TomTom, spawn stepping" },
-    { key = "route", title = "Route & travel", desc = "Quest order, ETA, travel plan, hearthstone" },
+    { key = "route", title = "Route & travel", desc = "Quest order, travel plan, hearthstone" },
     { key = "quest", title = "Quest panel / stepping / skips", desc = "Panel state, back / next arrows, skipped quests" },
     { key = "city", title = "City list & errands", desc = "In town or not, why the city list opened or closed, errands" },
     { key = "prep", title = "Dungeon prep", desc = "Prep mode, dungeon quests, steps" },

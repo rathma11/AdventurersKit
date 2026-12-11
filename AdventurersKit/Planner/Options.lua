@@ -70,7 +70,7 @@ pk:Text(L["Quests you can pick up near you. Out in the world: a popup per quest 
     .. L["In a city or inn: one list of every nearby quest instead (City list tab)."], 0)
 pk:Header(L["On / off"])
 pk:Check(L["Popup for quests you can pick up nearby (out in the world)"],
-    L["When a quest you can pick up is within ~300 yards, a popup shows its level, an estimated length and the distance. "]
+    L["When a quest you can pick up is within ~300 yards, a popup shows its level and the distance. "]
     .. L["Click it for a marker (TomTom arrow) on the quest giver. Each quest only once per session. In a city or inn the city list replaces it (while the city list is on)."],
     function() return not QuestFocusDB.noQuestPopup end,
     function(v) QuestFocusDB.noQuestPopup = not v end)

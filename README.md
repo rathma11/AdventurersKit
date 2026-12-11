@@ -27,7 +27,7 @@ which quest item is in your bags, and how well a farming spot pays.
 ### Pace, escorts and pickups
 - **Pace:** your kill pace is learned (per group size) and every quest gets a time-left estimate.
 - **Escort quests:** the escort's health and destination, and the macro targets whatever attacks it.
-- **Quest nearby popup:** a quest you can pick up close by, with its estimated length.
+- **Quest nearby popup:** a quest you can pick up close by, with its distance.
 
 ### Towns and dungeons
 - **City list:** quests to pick up in town (XP, chain step, dungeon tags), errands (repair, ammo, XP food, full bags) and directions to the bank, auction house, flight master, inn, trainers.

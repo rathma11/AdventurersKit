@@ -53,7 +53,7 @@ The same list is in game under Options > About. Changes per version: `Adventurer
 
 ## Quest pickup popup
 
-- **Quest nearby:** out in the world a draggable popup shows a quest you can pick up nearby, with its estimated length; click marks the quest giver.
+- **Quest nearby:** out in the world a draggable popup shows a quest you can pick up nearby with its distance; click marks the quest giver.
 
 ## Buff reminder (Buffs module)
 

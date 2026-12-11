@@ -45,7 +45,7 @@ local FEATURES = {
         L["Auto-open: the list opens by itself in towns (can be turned off) and closes when you walk away."],
     } },
     { L["Quest pickup popup"], {
-        L["Out in the world a draggable popup shows a quest you can pick up nearby, with its estimated length; click marks the quest giver."],
+        L["Out in the world a draggable popup shows a quest you can pick up nearby with its distance; click marks the quest giver."],
     } },
     { L["Buff reminder (Buffs module)"], {
         L["Consumables: sleeping bag, XP food and your own items or buffs, with how many you have left."],

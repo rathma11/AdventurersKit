@@ -105,7 +105,7 @@ MakeRow = function(parent)
                 local q = NS.GetQuestieQuest(d.qid)
                 objs = q and NS.CollectTargets(q, d.done) or {}
             end
-            local tt = TT.Begin(self, "ANCHOR_LEFT", d.title or "?", TT.Progress(objs, d.done))
+            local tt = TT.Begin(self, "ANCHOR_LEFT", d.title or "?", TT.Progress(objs, d.done, true))
             TT.Objectives(tt, objs)
             if d.deferred then
                 NS.Style.Tip.Text(tt, L["Skipped with the next-quest arrow: at the end of the route for now."])
@@ -253,8 +253,7 @@ NS.ShowSuggestions = function()
             or { kind = "route", qid = s.qid, title = s.title, done = s.done, objs = s.objs, deferred = s.deferred }
             local name = s.done and ("|cffffff00" .. L["Turn in: "] .. "|r" .. (s.title or "?")) or (s.title or "?")
             local leg = YdText(s.dist and math.floor(s.dist + 0.5)) -- tolad legvonalban
-            local eta = not s.done and NS.QuestEta(s.objs)
-            r.text:SetText(("%d. %s  %s%s"):format(i, name, leg, eta and ("  |cff999999" .. eta .. "|r") or ""))
+            r.text:SetText(("%d. %s  %s"):format(i, name, leg))
             r.text:SetAlpha(s.deferred and 0.45 or 1) -- atugorva (kovetkezo nyil): halvanyan, a vegen
             r:ClearAllPoints()
             r:SetPoint("TOPLEFT", routeChild, "TOPLEFT", 0, -(i - 1) * rowH)
@@ -338,11 +337,10 @@ local function RouteText(i, s)
     if s.farm then return NS.Farm.RouteText(i) end
     local name = s.done and ("|cffffff00" .. L["Turn in: "] .. "|r" .. (s.title or "?")) or (s.title or "?")
     local leg = YdText(s.dist and math.floor(s.dist + 0.5)) -- tolad legvonalban
-    local eta = not s.done and NS.QuestEta(s.objs)
     -- kello item a bankban (Planner\Route.lua): bank ikon a nev elott
     local bank = s.qid and NS.QuestBankItems and #NS.QuestBankItems(s.qid) > 0
     if bank then name = NS.BANK_ICON .. " " .. name end
-    return ("%d. %s  %s%s%s"):format(i, name, leg, eta and ("  |cff999999" .. eta .. "|r") or "",
+    return ("%d. %s  %s%s"):format(i, name, leg,
         bank and ("  |cffff9933" .. L["item in the bank"] .. "|r") or "")
 end
 
@@ -402,9 +400,8 @@ NS.DebugSnapshot("route", function(out)
     out[#out + 1] = ("Route: %s | %d stop(s)"):format(QuestFocusDB.noSuggest and "off (suggestions off)" or "on", #tiRoute)
     for i, s in ipairs(tiRoute) do
         if i > 15 then out[#out + 1] = "  ..." break end
-        out[#out + 1] = ("  %d. %s%s (%s) %d yd%s%s"):format(i, s.done and "turn in: " or "", tostring(s.title or (s.farm and "farm") or "?"),
-            tostring(s.qid or "-"), math.floor(s.dist or 0), s.deferred and " skipped" or "",
-            (not s.done and s.objs and NS.QuestEta and NS.QuestEta(s.objs)) and (" ETA " .. NS.QuestEta(s.objs)) or "")
+        out[#out + 1] = ("  %d. %s%s (%s) %d yd%s"):format(i, s.done and "turn in: " or "", tostring(s.title or (s.farm and "farm") or "?"),
+            tostring(s.qid or "-"), math.floor(s.dist or 0), s.deferred and " skipped" or "")
     end
     local w = state.flyDest or state.waypoint -- repulesnel az igazi cel (a nyil a repulomesteren)
     local r = w and w.wx and NS.TravelAdvice and NS.TravelAdvice(w)

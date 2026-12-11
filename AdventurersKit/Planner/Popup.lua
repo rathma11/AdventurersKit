@@ -2,7 +2,7 @@ local ADDON_NAME, NS = ...
 local L = NS.L
 NS.P = NS.P or {}
 local P = NS.P
-local EstimateQuestTime, FormatTime, state = P.EstimateQuestTime, P.FormatTime, P.state
+local state = P.state
 
 ---------------------------------------------------------------------------
 -- Kozeli felveheto quest kisablak: kozepen felul, a progress alatt. Kattintasra
@@ -101,10 +101,7 @@ end)
 qpop:SetScript("OnEnter", function(self)
     local d = self.data
     if not d then return end
-    NS.TT.Pickup(self, "ANCHOR_BOTTOM", d,
-        L["Length is a rough estimate (objective types, drop rate, your kill pace). "]
-        .. L["'?' / unknown: can't be estimated (battleground, item from an unknown source)."]
-        .. "\n" .. L["Drag to move; right click: default place."])
+    NS.TT.Pickup(self, "ANCHOR_BOTTOM", d, L["Drag to move; right click: default place."])
 end)
 qpop:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
@@ -113,7 +110,6 @@ local announced = {} -- qid -> true: errol mar szoltunk ebben a jatekmenetben
 local function ShowQuestPopup(d)
     local col = GetQuestDifficultyColor and d.level and GetQuestDifficultyColor(d.level)
     local hex = col and ("|cff%02x%02x%02x"):format(col.r * 255, col.g * 255, col.b * 255) or "|cffffffff"
-    local est = EstimateQuestTime(d.quest)
     qpop.data = d
     -- dungeon quest: a teljes dungeon nev is kifer, es Start dungeon gomb
     local dName = NS.QuestDungeon(d.quest, d.qid)
@@ -122,8 +118,8 @@ local function ShowQuestPopup(d)
     qpop.dBtn:SetShown(dName ~= nil)
     qpop.text:SetPoint("RIGHT", dName and -30 or -9, 0)
     qpop.right:SetText(("|cff99ccff%d yd|r"):format(d.dist + 0.5))
-    qpop.text:SetText(("%s[%s]|r %s%s%s|r  |cff999999%s|r"):format(hex, tostring(d.level or "?"),
-        NS.DungeonTag(d.quest, d.qid), hex, d.name or "?", est and (FormatTime(est) .. " " .. L["est."]) or L["length unknown"]))
+    qpop.text:SetText(("%s[%s]|r %s%s%s|r"):format(hex, tostring(d.level or "?"),
+        NS.DungeonTag(d.quest, d.qid), hex, d.name or "?"))
     qpop:ClearAllPoints()
     local pos = QuestFocusDB.qpopPos
     if pos and pos.x and pos.y then
