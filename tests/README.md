@@ -53,7 +53,7 @@ A tisztább megoldás egy hordozható Lua 5.1: a LuaBinaries `lua-5.1.5_Win64_bi
     - a táska lépcsők (10 / 5 / 2 szabad hely);
     - a városban vagy-e (fogadó, pihenés, hálózsák, taxi);
     - a ping módok;
-    - a dungeon prep indítása, megszakítása és a visszaállítás;
+    - a dungeon lista (szárnyakra bontva) és a quest szárnyak;
     - az utazási útvonal (Dijkstra);
     - a TomTom opcionális;
     - egy sor eseményre és a slash parancsokra nincs Lua hiba;
@@ -66,7 +66,6 @@ A tisztább megoldás egy hordozható Lua 5.1: a LuaBinaries `lua-5.1.5_Win64_bi
 - Megjelenítés, elrendezés, betűk, textúrák: a keretek csak csonkok.
 - Valódi secure frame-ek és taint, védett hívások, combat lockdown (csak az `InCombatLockdown()` jelzőt utánozza).
 - Valódi Questie adat, valódi térkép- és világkoordináták, más addonok (Bagnon, Journal).
-- A hamis világban csak néhány uiMap van, ezért a selftest „Dungeon entrances” pontja itt elbukik. Ez várható, a teszt ezt nem számítja hibának.
 
 ## Játékban: `/ak selftest`
 
@@ -77,7 +76,6 @@ Az élő adatokon ellenőrzi:
 - a makró minden questre 255 karakter alatt marad-e;
 - megvan-e a CharDB;
 - a TomTom (opcionális) rendben van-e;
-- a dungeon bejáratok érvényes uiMap-re mutatnak-e;
 - a hajó / zeppelin tábla pontjai érvényesek-e.
 
 Egy sor összegzést ír, részleteket csak hiba esetén.

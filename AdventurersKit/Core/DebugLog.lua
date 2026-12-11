@@ -49,7 +49,6 @@ local SECTIONS = {
     { key = "route", title = "Route & travel", desc = "Quest order, travel plan, hearthstone" },
     { key = "quest", title = "Quest panel / stepping / skips", desc = "Panel state, back / next arrows, skipped quests" },
     { key = "city", title = "City list & errands", desc = "In town or not, why the city list opened or closed, errands" },
-    { key = "prep", title = "Dungeon prep", desc = "Prep mode, dungeon quests, steps" },
     { key = "escort", title = "Escort", desc = "Escort quest detection, the escorted NPC" },
     { key = "buffs", title = "Buffs module", desc = "Buff slots, items, timers, learned buffs" },
     { key = "bags", title = "Bags module", desc = "Bag tiers, quest item list, bag highlight" },
@@ -71,7 +70,7 @@ NS.DebugSection = function(key) return byKey[key] end
 local ALIAS = {
     targeting = "target", macro = "target", akit = "target", markers = "marker", arrow = "marker",
     spawns = "marker", travel = "route", panel = "quest", quests = "quest", stepping = "quest",
-    errands = "city", dungeon = "prep", buff = "buffs", bag = "bags", auction = "ah", prices = "ah",
+    errands = "city", buff = "buffs", bag = "bags", auction = "ah", prices = "ah",
     price = "ah", zones = "zone", gen = "general",
 }
 NS.DebugKey = function(word)

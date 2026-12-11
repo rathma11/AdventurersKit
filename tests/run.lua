@@ -630,159 +630,65 @@ test("ping modes", function()
     QuestFocusDB.pingMode = nil
 end)
 
-test("dungeon prep: start, auto-select blocked, abort restores", function()
-    W.Advance(1)
-    NS.SelectQuest(101, "Wolves Across the Border", false, true)
-    NS.SelectObjective(1)
-    NS.StartPrep("The Deadmines")
-    eq(NS.PrepActive(), "The Deadmines", "prep active")
-    eq(NS.state.questId, nil, "focus cleared while prepping")
-    eq(rawget(NS.CharDB(), "prepDungeon"), "The Deadmines", "saved per character")
-    local prev = rawget(NS.CharDB(), "prepPrev")
-    check(prev and prev.qid == 101 and prev.obj == 1, "previous focus remembered")
-    W.Advance(1)
-    NS.SelectQuest(100, "Kobold Camp Cleanup", false, false) -- automatic selection
-    eq(NS.PrepActive(), "The Deadmines", "automatic selection does not end prep")
-    eq(NS.state.questId, nil, "...and does not take the panel")
-    NS.StopPrep(false, true)
-    eq(NS.PrepActive(), nil, "prep ended")
-    eq(NS.state.questId, 101, "abort restores the quest")
-    eq(NS.state.objIndex, 1, "...and the objective")
-    eq(rawget(NS.CharDB(), "prepDungeon"), nil, "saved prep cleared")
-    -- clicking a quest ends prep
-    NS.StartPrep("The Deadmines")
-    W.Advance(3)
-    NS.SelectQuest(102, "Investigate Echo Ridge", false, true)
-    eq(NS.PrepActive(), nil, "a click on a quest ends prep")
-    eq(NS.state.questId, 102, "...and focuses it")
-    -- slash command, partial name, inside the instance and out
-    SlashCmdList.QUESTFOCUS("dungeon deadm")
-    eq(NS.PrepActive(), "The Deadmines", "/ak dungeon deadm")
-    W.instance = { name = "The Deadmines", type = "party", instanceID = 36 }
-    W.Fire("PLAYER_ENTERING_WORLD", false, false)
-    W.Fire("ZONE_CHANGED_NEW_AREA")
-    W.Advance(4)
-    W.instance = nil
-    W.Fire("PLAYER_ENTERING_WORLD", false, false)
-    W.Fire("ZONE_CHANGED_NEW_AREA")
-    W.Advance(4)
-    SlashCmdList.QUESTFOCUS("dungeon off")
-    eq(NS.PrepActive(), nil, "/ak dungeon off")
-    eq(NS.state.questId, 102, "/ak dungeon off restores the quest")
-end)
-
--- 0.11.2: a dungeon quest that is both a plain row (pickup) and the chain step of another dungeon
--- quest crashed the prep list ("attempt to get length of field 'chainFor'"), so nothing showed
-test("dungeon prep: a chain step that is also a dungeon quest row (chainFor nil)", function()
-    local DB = Q.modules.QuestieDB
-    local AQ = Q.modules.AvailableQuests
-    Q.NPC(962, "Chain Giver", 12, { { 46, 46 } })
-    Q.Quest({ id = 2201, name = "Chain Start", zone = 1581, starter = 962, finisher = 962 })
-    Q.Quest({ id = 2202, name = "Chain End", zone = 1581, starter = 962, finisher = 962 }).preQuestSingle = { 2201 }
-    local oldPtrs, oldAvail = DB.QuestPointers, AQ.__availableQuests
-    DB.QuestPointers = { [2201] = true, [2202] = true }
-    AQ.__availableQuests = { [2201] = true }
-    if NS.state.questId then NS.C.ClearQuest() end
-    local errs = #W.errors
-    local ok, err = pcall(NS.StartPrep, "The Deadmines")
-    check(ok, "StartPrep does not error: " .. tostring(err))
-    W.Advance(2)
-    eq(#W.errors, errs, "no Lua error in the prep handlers")
-    local rows = NS.PrepRows()
-    local seen = {}
-    for _, r in ipairs(rows) do if r.qid then seen[r.qid] = (seen[r.qid] or 0) + 1 end end
-    eq(seen[2201], 1, "the shared step is one row")
-    NS.StopPrep(true)
-    DB.QuestPointers, AQ.__availableQuests = oldPtrs, oldAvail
-    NS.ResetDungeonQuestIds()
-end)
-
--- 0.11.2: entering a dungeon must not switch / keep zone focus hiding its quests; it offers dungeon
--- mode instead, and the zone focus re-tracking (AddQuestWatch hooks) must not end the prep as a "click"
-test("dungeon entry: offer dungeon mode, no zone focus switch, tracking is not a click", function()
-    if NS.PrepActive() then NS.StopPrep(true) end
-    local shown = {}
-    local oldShow = StaticPopup_Show
-    StaticPopup_Show = function(which, a1, a2, data) shown[#shown + 1] = { which = which, a1 = a1, data = data } end
-    QuestFocusDB.noDungeonModeAsk = nil
+-- Entering a dungeon: no prompt at all (the dungeon mode offer is gone) and zone focus neither
+-- asks nor switches inside an instance; a zone question still open from outside is closed.
+test("dungeon entry: no prompt, no zone focus switch inside an instance", function()
+    local shown, hidden = {}, {}
+    local oldShow, oldHide = StaticPopup_Show, StaticPopup_Hide
+    StaticPopup_Show = function(which) shown[#shown + 1] = which end
+    StaticPopup_Hide = function(which) hidden[which] = true; if oldHide then return oldHide(which) end end
+    local oldZf = rawget(NS.CharDB(), "zoneFocus")
+    -- zone focus on another zone: no "switch zone focus?" question, the focus stays
     NS.CharDB().zoneFocus = { zone = "Stranglethorn Vale", removed = { [102] = true }, added = {} }
     W.instance = { name = "The Deadmines", type = "party", instanceID = 36 }
     W.Fire("PLAYER_ENTERING_WORLD", false, false)
     W.Fire("ZONE_CHANGED_NEW_AREA")
     W.Advance(3)
     eq(NS.CharDB().zoneFocus and NS.CharDB().zoneFocus.zone, "Stranglethorn Vale", "zone focus not switched to the dungeon")
-    local offer
-    for _, s in ipairs(shown) do
-        check(s.which ~= "QUESTFOCUS_ZONESWITCH" and s.which ~= "QUESTFOCUS_ZONEFOCUS", "no zone focus question inside: " .. s.which)
-        if s.which == "QUESTFOCUS_DUNGEONMODE" then offer = s end
-    end
-    check(offer, "dungeon mode offered")
-    eq(offer and offer.data, "The Deadmines", "...for this dungeon")
-    local n = #shown
+    eq(table.concat(shown, ", "), "", "no prompt on entering a dungeon (zone focus on)")
+    check(hidden.QUESTFOCUS_ZONESWITCH and hidden.QUESTFOCUS_ZONEFOCUS, "an open zone question is closed inside")
+    -- zone focus off: no "focus this zone?" question either, also after combat
+    NS.CharDB().zoneFocus = nil
     W.Fire("ZONE_CHANGED_NEW_AREA")
     W.Advance(3)
-    eq(#shown, n, "asked once per entry")
-    -- accept: zone focus off (its re-tracking is no click), prep on, inside phase
-    StaticPopupDialogs.QUESTFOCUS_DUNGEONMODE.OnAccept(nil, offer and offer.data)
-    eq(NS.CharDB().zoneFocus, nil, "zone focus turned off")
-    AddQuestWatch(1)
-    if C_QuestLog and C_QuestLog.AddQuestWatch then C_QuestLog.AddQuestWatch(102) end
+    W.Fire("PLAYER_REGEN_ENABLED")
     W.Advance(1)
-    eq(NS.PrepActive(), "The Deadmines", "prep still on after zone focus re-tracking")
-    check(NS.PrepIsInside(), "inside phase on")
-    NS.StopPrep(true)
+    eq(table.concat(shown, ", "), "", "no prompt on entering a dungeon (zone focus off)")
+    eq(NS.CharDB().zoneFocus, nil, "zone focus stays off")
+    eq(NS.PrepActive, nil, "no dungeon prep / dungeon mode any more")
     W.instance = nil
     W.Fire("PLAYER_ENTERING_WORLD", false, false)
     W.Advance(3)
-    StaticPopup_Show = oldShow
+    StaticPopup_Show, StaticPopup_Hide = oldShow, oldHide
+    NS.CharDB().zoneFocus = oldZf
     NS.trackSuppressUntil = nil
-    NS.ResetDungeonQuestIds()
 end)
 
--- Regression (0.7.2): the suggestion view's own refreshers (its 3 s OnUpdate, the
--- QUEST_LOG_UPDATE re-scan in Planner\Events.lua) drew "What next?" over the prep list.
-test("dungeon prep: suggestion view stays hidden while prepping", function()
-    local panel = NS.panel
-    local function sugShown()
-        local shown = {}
-        for text, h in pairs(panel.sugHeaders or {}) do
-            if h:IsShown() then shown[#shown + 1] = text end
-        end
-        table.sort(shown)
-        return shown
-    end
-    NS.C.ClearQuest()
-    W.Advance(4)
-    check(#sugShown() > 0, "suggestion headers shown without prep")
-    NS.StartPrep("The Deadmines")
-    W.Advance(4)                                   -- suggestion OnUpdate (3 s) + prep ticker
-    W.Fire("QUEST_LOG_UPDATE")
-    W.Fire("QUEST_ACCEPTED", 1, 100)
-    W.Advance(4)                                   -- Planner\Events.lua re-scan timer (1.5 s)
-    eq(table.concat(sugShown(), ", "), "", "no suggestion headers while prepping")
-    eq(panel.title:GetText(), "Prep: The Deadmines", "panel title stays the prep title")
-    NS.StopPrep(false, true)
-    if NS.state.questId then NS.C.ClearQuest() end
-    W.Advance(4)
-    check(#sugShown() > 0, "suggestions come back after prep")
-    eq(panel.title:GetText(), "What next?", "...with their title")
+-- Saved keys of the removed dungeon mode / dungeon prep are dropped at login
+test("login: removed dungeon prep keys cleaned up", function()
+    QuestFocusDB.noDungeonModeAsk, QuestFocusDB.noShareAsk = true, true
+    rawset(NS.CharDB(), "prepDungeon", "The Deadmines")
+    rawset(NS.CharDB(), "prepPrev", { qid = 101 })
+    NS.DropRemovedKeys(QuestFocusDB)
+    eq(QuestFocusDB.noDungeonModeAsk, nil, "noDungeonModeAsk removed")
+    eq(QuestFocusDB.noShareAsk, nil, "noShareAsk removed")
+    eq(rawget(NS.CharDB(), "prepDungeon"), nil, "prepDungeon removed")
+    eq(rawget(NS.CharDB(), "prepPrev"), nil, "prepPrev removed")
 end)
 
 -- Multi-wing dungeons (Scarlet Monastery, Dire Maul, Stratholme, Blackrock Spire) are listed per
--- wing: own level range and quests; a quest of several wings is under each ("also: ..."); inside,
--- the wing is detected (subzone / boss) and only its objectives show.
-test("dungeon wings: split lists, quest -> wing mapping, wing detection inside", function()
+-- wing: own level range and quests; a quest of several wings is under each ("also: ...").
+test("dungeon wings: split lists, quest -> wing mapping", function()
     local DB = Q.modules.QuestieDB
     local AQ = Q.modules.AvailableQuests
-    -- names: wings instead of the merged dungeon
+    -- level 58: Dire Maul 3, Stratholme 2, Blackrock Spire Lower / Upper, no merged entries
     local names = {}
-    for _, n in ipairs(NS.DungeonNames()) do names[n] = true end
-    for _, w in ipairs({ "Scarlet Monastery: Graveyard", "Scarlet Monastery: Library", "Scarlet Monastery: Armory",
-        "Scarlet Monastery: Cathedral", "Dire Maul: East", "Dire Maul: West", "Dire Maul: North", "Stratholme: Living",
-        "Stratholme: Undead", "Lower Blackrock Spire", "Upper Blackrock Spire", "Maraudon" }) do
-        check(names[w], "dungeon names: " .. w)
+    for _, e in ipairs(NS.DungeonsForLevel(58)) do names[e.name] = true end
+    for _, w in ipairs({ "Dire Maul: East", "Dire Maul: West", "Dire Maul: North", "Stratholme: Living",
+        "Stratholme: Undead", "Lower Blackrock Spire", "Upper Blackrock Spire" }) do
+        check(names[w], "level 58 list: " .. w)
     end
-    for _, p in ipairs({ "Scarlet Monastery", "Dire Maul", "Stratholme", "Blackrock Spire" }) do
+    for _, p in ipairs({ "Dire Maul", "Stratholme", "Blackrock Spire" }) do
         check(not names[p], "no merged entry: " .. p)
     end
     local byName = {}
@@ -823,125 +729,17 @@ test("dungeon wings: split lists, quest -> wing mapping, wing detection inside",
     DB.QuestPointers = { [1049] = true, [1053] = true, [9801] = true, [9802] = true, [9803] = true, [9804] = true }
     AQ.__availableQuests = { [1049] = true, [1053] = true }
     NS.ResetDungeonQuestIds()
-    local e = NS.CollectDungeon("Scarlet Monastery: Library")
+    local e
+    for _, x in ipairs(NS.DungeonsForLevel(37)) do if x.name == "Scarlet Monastery: Library" then e = x end end
     local inLib = {}
     for _, d in ipairs(e and e.quests or {}) do inLib[d.qid] = d end
     check(inLib[1049] and inLib[9803] and inLib[1053], "Library list: its quests (and the multi-wing ones)")
     check(not inLib[9801] and not inLib[9802], "Library list: no Cathedral / Armory only quests")
     eq(inLib[1053] and NS.WingShortList(inLib[1053].also), "Armory, Cathedral", "multi-wing quest: also note")
 
-    -- inside: prep on the Graveyard, the subzone says Library -> switch; only Library objectives
-    if NS.state.questId then NS.C.ClearQuest() end
-    local oldLog, oldQL = W.log, Q.modules.QuestiePlayer.currentQuestlog
-    Q.SetLog({ { qid = 9803 } })
-    local oldShow = StaticPopup_Show
-    local shown = {}
-    StaticPopup_Show = function(which, a1, a2, data) shown[#shown + 1] = { which = which, data = data } end
-    NS.StartPrep("Scarlet Monastery: Graveyard")
-    W.instance = { name = "Scarlet Monastery", type = "party", instanceID = 189 }
-    W.subzone = "Athenaeum"
-    W.Fire("PLAYER_ENTERING_WORLD", false, false)
-    W.Fire("ZONE_CHANGED_NEW_AREA")
-    W.Advance(3)
-    eq(NS.PrepActive(), "Scarlet Monastery: Library", "wing detected from the subzone: prep moves to Library")
-    check(NS.PrepIsInside(), "inside phase on")
-    for _, s in ipairs(shown) do check(s.which ~= "QUESTFOCUS_DUNGEONMODE", "no dungeon mode offer for another wing") end
-    local row
-    local descs = {}
-    for _, r in ipairs(NS.panel.prepLines or {}) do
-        local d = r.data
-        if d and d.kind == "q" and d.qid == 9803 then row = d end
-        if d and d.kind == "o" and d.qid == 9803 then descs[#descs + 1] = d.o.desc end
-    end
-    check(row, "quest row shown")
-    eq(row and NS.WingShortList(row.also), "Cathedral", "quest row: also Cathedral")
-    eq(#descs, 1, "only the Library objective is a row")
-    check(contains(descs[1], "Arcanist Doan"), "...it is Arcanist Doan: " .. tostring(descs[1]))
-    NS.StopPrep(true)
-    -- the offer picks the detected wing
-    W.subzone = "Crusader's Chapel"
-    W.Fire("ZONE_CHANGED_NEW_AREA")
-    W.Advance(3)
-    local offer
-    for _, s in ipairs(shown) do if s.which == "QUESTFOCUS_DUNGEONMODE" then offer = s end end
-    eq(offer and offer.data, "Scarlet Monastery: Cathedral", "dungeon mode offer: the detected wing")
-    -- WoW: Forever signals: wing trash mob as target, the door you came in through, BRS rooms
-    W.subzone = ""
-    NS.ResetDetectedWings()
-    W.units.target = { name = "Scarlet Soldier", hostile = true, guid = "Creature-0-0-0-0-4286-0" }
-    eq(NS.DetectWing("Scarlet Monastery"), "Scarlet Monastery: Armory", "wing trash mob as target -> Armory")
-    W.units.target = nil
-    NS.ResetDetectedWings()
-    NS.SetLastOutdoorPos(1420, 0.8534, 0.3240)
-    eq(NS.DetectWing("Scarlet Monastery"), "Scarlet Monastery: Library", "the Library door you came in through")
-    NS.SetLastOutdoorPos(nil)
-    NS.ResetDetectedWings()
-    W.subzone = "Chamber of Battle"
-    eq(NS.DetectWing("Blackrock Spire"), "Lower Blackrock Spire", "Chamber of Battle is Lower Blackrock Spire")
-    W.subzone = "Elders' Square"
-    eq(NS.DetectWing("Stratholme"), "Stratholme: Undead", "Elders' Square is the Undead side")
-    NS.ResetDetectedWings()
-    W.instance, W.subzone = nil, nil
-    W.Fire("PLAYER_ENTERING_WORLD", false, false)
-    W.Advance(3)
-    StaticPopup_Show = oldShow
-    W.log, Q.modules.QuestiePlayer.currentQuestlog = oldLog, oldQL
     DB.QuestPointers, AQ.__availableQuests = oldPtrs, oldAvail
     NS.ResetDungeonQuestIds()
     NS.ResetQuestWings()
-end)
-
--- 0.7.3: the prep list comes from Questie only (every quest of the dungeon), quest chains show
--- their next step, quests you can't pick up yet show greyed, a quest that starts from a looted
--- item goes into the "starts inside" note, and the entrance is a title button, not a row.
-test("dungeon prep: chains, later quests, item-started quests, title buttons", function()
-    local DB = Q.modules.QuestieDB
-    local AQ = Q.modules.AvailableQuests
-    Q.NPC(960, "Gryan Test", 12, { { 45, 45 } })
-    Q.Quest({ id = 2001, name = "Brotherhood 1", starter = 960, finisher = 960 })
-    Q.Quest({ id = 2002, name = "Brotherhood 2", starter = 960, finisher = 960 }).preQuestSingle = { 2001 }
-    Q.Quest({ id = 2003, name = "Red Silk", zone = 1581, starter = 960, finisher = 960 }).preQuestSingle = { 2002 }
-    Q.Quest({ id = 2004, name = "VanCleef", zone = 1581, starter = 960, finisher = 960 }).preQuestGroup = { 2001, 2002 }
-    local letter = Q.Quest({ id = 2005, name = "Unsent", zone = 1581, finisher = 960 })
-    letter.Starts.Item = { 7001 }
-    Q.Quest({ id = 2006, name = "Too High", zone = 1581, starter = 960, finisher = 960, requiredLevel = 30 })
-    DB.QuestPointers = { [2001] = true, [2002] = true, [2003] = true, [2004] = true, [2005] = true, [2006] = true }
-    local oldAvail = AQ.__availableQuests
-    AQ.__availableQuests = { [2001] = true, [2005] = true }
-    if NS.state.questId then NS.C.ClearQuest() end
-    W.chat = {}
-    NS.StartPrep("The Deadmines")
-    W.Advance(2)
-    local rows, entrance = NS.PrepRows()
-    local byQid, note = {}, nil
-    for _, r in ipairs(rows) do
-        check(r.kind ~= "entrance", "the entrance is not a row any more")
-        if r.qid then byQid[r.qid] = r end
-        if r.kind == "note" then note = r end
-    end
-    local step = byQid[2001]
-    check(step and step.kind == "pickup", "chain: its first step (Brotherhood 1) is a pickup row")
-    eq(step and #step.chainFor, 2, "...shared by both dungeon quests of the chain")
-    check(not byQid[2003] and not byQid[2004], "...the chained dungeon quests are not rows of their own")
-    eq(byQid[2006] and byQid[2006].kind, "later", "a quest above your level: greyed 'later' row")
-    check(not byQid[2005], "item-started quest: no pickup row")
-    local inNote = false
-    for _, x in ipairs(note and note.list or {}) do if x.qid == 2005 then inNote = true end end
-    check(inNote, "...it is in the 'starts inside' note")
-    check(entrance and entrance.kind == "entrance", "entrance kept as the marker target")
-    eq(NS.state.waypoint and NS.state.waypoint.title, "Gryan Test", "marker on the chain step's quest giver")
-    for _, l in ipairs(W.chat) do
-        check(not contains(l, "No known location"), "no 'No known location' spam: " .. l)
-    end
-    local panel = NS.panel
-    check(panel.prepEntranceBtn:IsShown() and panel.prepLfgBtn:IsShown(), "entrance + group finder buttons shown")
-    panel.prepEntranceBtn:GetScript("OnClick")(panel.prepEntranceBtn)
-    check(contains(NS.state.waypoint and NS.state.waypoint.title, "entrance"), "entrance button: marker on the entrance")
-    panel.prepLfgBtn:GetScript("OnEnter")(panel.prepLfgBtn)
-    panel.prepEntranceBtn:GetScript("OnEnter")(panel.prepEntranceBtn)
-    NS.StopPrep(true)
-    check(not panel.prepEntranceBtn:IsShown() and not panel.prepLfgBtn:IsShown(), "buttons hidden after prep")
-    AQ.__availableQuests = oldAvail
 end)
 
 -- 0.7.4: the "Dungeons for your level" popup lists Forever's own dungeons (The Drowned City at
@@ -980,13 +778,6 @@ test("dungeon list: Forever dungeons and Questie's alternative area IDs", functi
     check(not byName["Blackmaw Hold"], "Blackmaw Hold (55-60) is not")
     eq(NS.QuestDungeon(NS.GetQuestieQuest(95776), 95776), "The Drowned City", "dungeon tag for the Forever quest")
     eq(NS.QuestDungeon(NS.GetQuestieQuest(2102), 2102), "Uldaman", "Uldaman quest (area 1517) tagged")
-    for _, n in ipairs({ "The Drowned City", "Krol'dok Stronghold", "Alcaz Prison", "Blackmaw Hold",
-        "Shaper's Terrace", "Hall of Thanes", "City of Dalaran", "Excavation Site: Wetlands", "Ruins of Lordaeron" }) do
-        check(NS.DungeonEntrances[n] ~= nil, n .. ": entrance known")
-        check(NS.DungeonBosses[n] ~= nil, n .. ": boss order known")
-        local e = NS.CollectDungeon(n)
-        check(e and e.name == n, n .. ": dungeon prep finds it")
-    end
     NS.ToggleDungeonList()
     check(_G.QuestFocusDungeonList:IsShown(), "popup opens")
     NS.ToggleDungeonList()
@@ -2647,7 +2438,7 @@ test("debug: ring buffer (last N lines, repeats folded)", function()
 end)
 
 test("debug: section registry, keys, snapshots", function()
-    local want = { "general", "target", "marker", "route", "quest", "city", "prep", "escort", "buffs", "bags", "farm", "ah", "zone" }
+    local want = { "general", "target", "marker", "route", "quest", "city", "escort", "buffs", "bags", "farm", "ah", "zone" }
     eq(#NS.DEBUG_SECTIONS, #want, "section count")
     for i, k in ipairs(want) do
         local s = NS.DEBUG_SECTIONS[i]
@@ -2665,7 +2456,7 @@ test("debug: section registry, keys, snapshots", function()
         check(not contains(text, "|c") and not contains(text, "|r"), k .. ": copy text has no colour codes")
     end
     eq(NS.DebugKey("Targeting"), "target", "alias targeting") eq(NS.DebugKey("AH"), "ah", "key is case-insensitive")
-    eq(NS.DebugKey("dungeon"), "prep", "alias dungeon") eq(NS.DebugKey("nope"), nil, "unknown key")
+    eq(NS.DebugKey("nope"), nil, "unknown key")
     check(contains(NS.DebugKeyList(), "general, target, marker"), "key list for the help")
     check(contains(NS.DebugText("target"), "Wanted mobs:"), "targeting section = the old /ak debug content")
     local all = NS.DebugTextAll()
@@ -2735,12 +2526,9 @@ end)
 
 test("in-game self test logic (fake world)", function()
     local pass, total, fails = NS.SelfTest()
-    check(total >= 7, "self test has its checks")
+    check(total >= 6, "self test has its checks")
     for _, f in ipairs(fails) do
-        -- the fake world only knows a few uiMaps, so unknown entrance maps are expected here
-        if f.name ~= "Dungeon entrances" then
-            check(false, "self test failed: " .. f.name .. ": " .. tostring(f.details[1]))
-        end
+        check(false, "self test failed: " .. f.name .. ": " .. tostring(f.details[1]))
     end
 end)
 

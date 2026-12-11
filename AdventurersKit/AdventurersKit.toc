@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: Adventurer's Kit
 ## IconTexture: Interface\AddOns\AdventurersKit\Media\icon
-## Notes: Questing kit for WoW: Forever, built on Questie: one-key quest mob targeting (AKit macro), markers, route and travel planner, city errands, dungeon prep, buff reminder, farm session
+## Notes: Questing kit for WoW: Forever, built on Questie: one-key quest mob targeting (AKit macro), markers, route and travel planner, city errands, dungeon quest list, buff reminder, farm session
 ## Author: Dano_11
 ## Version: 0.11.1
 ## X-License: GPL-3.0-or-later
@@ -37,7 +37,6 @@ Planner\Pace.lua
 Planner\Toast.lua
 Planner\DungeonQuests.lua
 Planner\Route.lua
-Planner\DungeonEntrances.lua
 Planner\DungeonBosses.lua
 Planner\DungeonWings.lua
 Planner\Dungeons.lua
@@ -46,9 +45,6 @@ Planner\Travel.lua
 Planner\Zones.lua
 Planner\City.lua
 Planner\Suggestions.lua
-Planner\Prep.lua
-Planner\PrepInside.lua
-Planner\PrepShare.lua
 Planner\QuestNav.lua
 Planner\Farm.lua
 Planner\AuctionQuest.lua

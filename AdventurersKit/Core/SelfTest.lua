@@ -77,26 +77,6 @@ local function Checks()
         return nil, "installed"
     end)
 
-    add("Dungeon entrances", function()
-        local bad, n = {}, 0
-        for name, e in pairs(NS.DungeonEntrances or {}) do
-            n = n + 1
-            if type(e.pts) ~= "table" or #e.pts == 0 then bad[#bad + 1] = name .. ": no points" end
-            for _, p in ipairs(e.pts or {}) do
-                local m, x, y = p[1], p[2], p[3]
-                if type(x) ~= "number" or type(y) ~= "number" or x < 0 or x > 1 or y < 0 or y > 1 then
-                    bad[#bad + 1] = ("%s: bad coordinates on map %s"):format(name, tostring(m))
-                elseif not C_Map.GetMapInfo(m) then
-                    bad[#bad + 1] = ("%s: unknown uiMap %s"):format(name, tostring(m))
-                elseif not NS.WorldPos(m, x, y) then
-                    bad[#bad + 1] = ("%s: uiMap %s has no world position"):format(name, tostring(m))
-                end
-            end
-        end
-        if n == 0 then bad[#bad + 1] = "the entrance table is empty" end
-        return bad, n .. " dungeons"
-    end)
-
     add("Transport table", function()
         if not NS.TransportCheck then return { "Planner\\Travel.lua not loaded" } end
         local n, bad = NS.TransportCheck()

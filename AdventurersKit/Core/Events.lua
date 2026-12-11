@@ -139,6 +139,7 @@ QF:SetScript("OnEvent", function(self, event, arg1)
         -- a regi (scale alapu) meretezes helyett szelesseg + betumeret
         -- karakterenkenti tar (es a zona fokusz egyszeri atkoltoztetese a kozosbol, CoreInit.lua)
         NS.CharDB()
+        NS.DropRemovedKeys(QuestFocusDB)
         if QuestFocusDB.panelScale then QuestFocusDB.panelScale = nil; panel:SetScale(1) end
         ApplyFontSize()
         ApplyPanelWidth()

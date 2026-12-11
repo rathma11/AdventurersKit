@@ -14,17 +14,15 @@ Questie (GPL-3.0)
   https://github.com/Questie/Questie
   The Questie team: Aero, Logon, Muehe, TheCrux (BreakBB), Drejjmit, Dyaxler,
   Cheeq, TechnoHunter, Yttrium and all contributors.
-  Used: the quest, NPC, object and item database at runtime; a few dungeon
-  entrance coordinates (Zones\dungeons.lua, Forever) copied into
-  Planner\DungeonEntrances.lua.
+  Used: the quest, NPC, object and item database at runtime.
 
 DungeonJournal (ForeverDungeonJournal) by Exehn
   https://www.curseforge.com/wow/addons/dungeonmanager
   Used: dungeon bosses with NPC IDs (Planner\DungeonBosses.lua), WoW: Forever's
   own dungeons with their quests and level ranges (Planner\DungeonQuests.lua)
-  and dungeon entrance coordinates (Planner\DungeonEntrances.lua), from its
-  Data\Dungeons.lua and Data\DungeonEntrances.lua. When DungeonJournal is
-  installed, Adventurer's Kit can open it (Shift+click a dungeon).
+  and the dungeon wings (Planner\DungeonWings.lua), from its Data\Dungeons.lua.
+  When DungeonJournal is installed, Adventurer's Kit can open it (click a
+  dungeon or quest in the dungeon list).
 
 OpenMap (MIT) - OpenMap contributors
   https://www.curseforge.com/projects/1735937

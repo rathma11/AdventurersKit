@@ -2,13 +2,13 @@
 
 **A questing kit for WoW: Forever, built on Questie.** One key targets the mobs your quests need, a
 marker points the way, and a route plans the next quests, zones and boat rides for you. Around the
-questing it handles the errands: what to do in town, which dungeon to prepare for, which buff ran out,
+questing it handles the errands: what to do in town, which buff ran out,
 which quest item is in your bags, and how well a farming spot pays.
 
 > Game flavor: **WoW: Forever** (client 1.60.1, Interface 16001). Requires **Questie**.
 
 <!-- Screenshots: add them on CurseForge under Images (quest panel, AKit macro target, city list,
-     dungeon prep, buff reminder, farm session). -->
+     dungeon list, buff reminder, farm session). -->
 
 ## Features
 
@@ -31,8 +31,7 @@ which quest item is in your bags, and how well a farming spot pays.
 
 ### Towns and dungeons
 - **City list:** quests to pick up in town (XP, chain step, dungeon tags), errands (repair, ammo, XP food, full bags) and directions to the bank, auction house, flight master, inn, trainers.
-- **Dungeon list and prep:** the dungeons for your level (WoW: Forever's own dungeons included), a checklist of their quests, the entrance on the map, and every objective in boss order inside.
-- **Share popup:** offers to share your dungeon quests with the party.
+- **Dungeon list:** the dungeons for your level (WoW: Forever's own dungeons included, multi-wing dungeons split by wing) with their quests.
 
 ### Modules
 - **Buffs:** reminder for sleeping bag, XP food, weapon enchants (stones, oils, poisons, imbues), class buffs and tracking; bag space, repair and "vendor nearby" warnings.
@@ -53,7 +52,7 @@ which quest item is in your bags, and how well a farming spot pays.
 | `/ak ping` | ping mode (ask / always / never) |
 | `/ak zone` | zone focus on / off |
 | `/ak city` | city list |
-| `/ak dungeon [name \| off]` | dungeon list, dungeon prep |
+| `/ak dungeon` | dungeon list |
 | `/ak farm [stop \| pause \| resume \| reset]` | farm session |
 | `/ak bags \| junk` | quest item list, destroy leftover quest items |
 | `/ak export \| import` | share settings |
@@ -71,15 +70,15 @@ which quest item is in your bags, and how well a farming spot pays.
 
 ## Requirements
 - **Required:** [Questie](https://www.curseforge.com/wow/addons/questie) (the quest database).
-- **Optional:** TomTom (arrow), Bagnon (bag highlight), Auctionator / TradeSkillMaster / Auctioneer (AH prices), DungeonJournal (opens a dungeon there on Shift+click).
+- **Optional:** TomTom (arrow), Bagnon (bag highlight), Auctionator / TradeSkillMaster / Auctioneer (AH prices), DungeonJournal (opens a dungeon or quest there on click).
 
 ## Credits and original projects
 Adventurer's Kit is free software under the **GNU GPL v3** (or later), see `LICENSE.md`.
 It uses data from these original projects (thank you!):
 
-- **Questie** (GPL-3.0, the Questie team): the quest, NPC, object and item database at runtime, and a few dungeon entrance coordinates.
+- **Questie** (GPL-3.0, the Questie team): the quest, NPC, object and item database at runtime.
   [Questie on CurseForge](https://www.curseforge.com/wow/addons/questie) · [Questie on GitHub](https://github.com/Questie/Questie)
-- **DungeonJournal** by Exehn: dungeon bosses, WoW: Forever's own dungeon quests and dungeon entrances.
+- **DungeonJournal** by Exehn: dungeon bosses, WoW: Forever's own dungeon quests and the dungeon wings.
   [DungeonJournal on CurseForge](https://www.curseforge.com/wow/addons/dungeonmanager)
 - **OpenMap** (MIT, OpenMap contributors): boat, zeppelin and tram port positions.
   [OpenMap on CurseForge](https://www.curseforge.com/projects/1735937) · [OpenMap on GitHub](https://github.com/openmap-world/openmap)

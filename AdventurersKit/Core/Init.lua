@@ -121,6 +121,14 @@ local function DeepCopy(v)
     for k, x in pairs(v) do t[k] = DeepCopy(x) end
     return t
 end
+-- Kivett funkciok mentett kulcsai (belepeskor torolve): a dungeon mod es a dungeon prep (0.12.0)
+NS.DropRemovedKeys = function(db)
+    if type(db) ~= "table" then return end
+    db.noDungeonModeAsk, db.noShareAsk = nil, nil
+    for _, c in pairs(type(db.chars) == "table" and db.chars or {}) do
+        if type(c) == "table" then rawset(c, "prepDungeon", nil); rawset(c, "prepPrev", nil) end
+    end
+end
 local charKey
 NS.CharDB = function()
     local db = QuestFocusDB

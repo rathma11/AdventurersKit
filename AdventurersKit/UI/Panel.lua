@@ -127,17 +127,10 @@ clearBtn:SetHighlightTexture("Interface\\Buttons\\UI-GroupLoot-Pass-Highlight", 
 clearBtn:SetPushedTexture("Interface\\Buttons\\UI-GroupLoot-Pass-Down")
 clearBtn:Hide()
 clearBtn:SetScript("OnClick", function()
-    -- dungeon prep modban: a prep mod vege (Planner\Prep.lua)
-    if NS.PrepActive and NS.PrepActive() then NS.StopPrep(false, true) return end
     if NS.C.ClearQuest then NS.C.ClearQuest() end
     NS.Loud(Print, L["Focus cleared (the quest stays in your log)."])
 end)
 clearBtn:SetScript("OnEnter", function(self)
-    if NS.PrepActive and NS.PrepActive() then
-        NS.Style.Tip.Simple(self, "ANCHOR_BOTTOMLEFT", L["Abort dungeon prep"],
-            L["Leaves the dungeon prep mode and goes back to the quest (and objective) you had focused before, if it is still in your log. Same as /ak dungeon off."])
-        return
-    end
     NS.Style.Tip.Simple(self, "ANCHOR_BOTTOMLEFT", L["Clear focus"],
         L["Unselects this quest: marker and macro targets are cleared, the quest stays in your log. Same as /ak clear."])
 end)
@@ -219,8 +212,8 @@ end
 local dungeonBtn = ToolButton("Interface\\Icons\\INV_Misc_Bone_HumanSkull_01", L["Dungeons"],
     function()
         return NS.HasDungeonJournal and NS.HasDungeonJournal()
-            and L["Dungeons for your level and their quests; click one to prep it (its quests on this panel, then the entrance). Shift+click: Dungeon Journal. Same as /ak dungeon."]
-            or L["Dungeons for your level and their quests; click one to prep it (its quests on this panel, then the entrance). Shift+click: marker on the quest giver. Same as /ak dungeon."]
+            and L["Dungeons for your level and their quests; click a quest: Dungeon Journal. Same as /ak dungeon."]
+            or L["Dungeons for your level and their quests; click a quest: marker on the quest giver. Same as /ak dungeon."]
     end,
     function() if NS.ToggleDungeonList then NS.ToggleDungeonList() end end)
 local optBtn = ToolButton("Interface\\Icons\\INV_Misc_Gear_01", L["Options"],
@@ -967,7 +960,6 @@ local function Panel_Update()
         -- Farm session (Planner\Farm.lua): ugy latszik, mint egy quest. Cim ora ikonnal, a stat
         -- dobozok ido / XP per ora / arany per ora, a sorok objective stilusban, alatta az utvonal.
         -- A nyilak: a kovetkezo a questekre visz, a vissza nyil onnan ide hoz (Planner\QuestNav.lua).
-        if NS.HidePrep then NS.HidePrep() end
         if NS.HideSuggestions then NS.HideSuggestions() end
         for i = 1, #panel.lines do panel.lines[i]:Hide() end
         panel.objScroll:Hide()
@@ -1010,17 +1002,9 @@ local function Panel_Update()
         return
     end
     if F then F.HidePanelRows() end
-    -- dungeon prep mod (Planner\Prep.lua): a fokusz torles gomb ott a prep mod vege, kozvetlenul
-    -- a cim utan (nyilak / terkep nelkul)
-    local prepMode = not state.questId and NS.PrepActive and NS.PrepActive() and NS.ShowPrep and true or false
-    if not prepMode and NS.HidePrep then NS.HidePrep() end
-    clearBtn:SetShown(state.questId ~= nil or prepMode)
+    clearBtn:SetShown(state.questId ~= nil)
     PlaceHeaderButtons() -- fix hely a jobb szelen (a betumeret valtozhatott)
-    if prepMode then
-        mapBtn:Hide(); prevBtn:Hide(); nextBtn:Hide()
-    else
-        if state.questId then mapBtn:Show(); prevBtn:Show(); nextBtn:Show() end
-    end
+    if state.questId then mapBtn:Show(); prevBtn:Show(); nextBtn:Show() end
     -- cimsor: quest modban nincs ikon elol (a cim a bal szelen kezdodik), a terkep es a
     -- fokusz torles gomb a quest neve utan jon; javaslat modban ikon + cim, mint eddig
     panel.title:ClearAllPoints()
@@ -1043,12 +1027,6 @@ local function Panel_Update()
         if panel.escortRow then panel.escortRow:Hide() end
         if panel.bankRow then panel.bankRow:Hide() end
         panel.icon:SetTexture("Interface\\Icons\\" .. NS.MacroIconName("idle"))
-        if prepMode then
-            if NS.HideSuggestions then NS.HideSuggestions() end
-            NS.ShowPrep()
-            ShowPanel()
-            return
-        end
         if NS.ShowSuggestions and NS.ShowSuggestions() then ShowPanel() else panel:Hide() end
         return
     end

@@ -39,10 +39,7 @@ The same list is in game under Options > About. Changes per version: `Adventurer
 
 ## Dungeons
 
-- **Dungeon list:** the dungeons for your level with their quests, WoW Forever's own dungeons included (`/ak dungeon`).
-- **Dungeon prep:** a checklist of the dungeon's quests to pick up (chain steps too), then the entrance on the map.
-- **Inside the dungeon:** every objective in boss order, the next step highlighted and its mobs in the macro.
-- **Share popup:** in a group, entering the dungeon offers to share your dungeon quests with the party.
+- **Dungeon list:** the dungeons for your level with their quests, WoW Forever's own dungeons included, multi-wing dungeons split by wing (`/ak dungeon`).
 
 ## City list
 
@@ -76,10 +73,10 @@ The same list is in game under Options > About. Changes per version: `Adventurer
 
 ## Settings
 
-- **Per-character settings:** buffs, skipped quests, dungeon prep and the farm session are kept per character.
+- **Per-character settings:** buffs, skipped quests, zone focus and the farm session are kept per character.
 - **Profile export / import:** your settings as text to share (`/ak export`, `/ak import`).
 - **Self test:** `/ak selftest` checks your live data and prints one summary line.
-- **Debug sections:** every feature has its own debug section (General, Targeting / AKit macro, Markers, Route & travel, Quest panel, City list, Dungeon prep, Escort, Buffs, Bags, Farm session, AH quest items, Zone focus): a snapshot of what it sees, plus an optional log of its decisions (last 200 lines, a switch per section, Enable all for every one). Options > Debug copies one section or all of them for a bug report.
+- **Debug sections:** every feature has its own debug section (General, Targeting / AKit macro, Markers, Route & travel, Quest panel, City list, Escort, Buffs, Bags, Farm session, AH quest items, Zone focus): a snapshot of what it sees, plus an optional log of its decisions (last 200 lines, a switch per section, Enable all for every one). Options > Debug copies one section or all of them for a bug report.
 
 ## Main commands
 
@@ -91,7 +88,7 @@ The same list is in game under Options > About. Changes per version: `Adventurer
 | `/ak ping` | ping mode (ask / always / never) |
 | `/ak zone` | zone focus on / off |
 | `/ak city` | city list |
-| `/ak dungeon [name \| off]` | dungeon list, dungeon prep |
+| `/ak dungeon` | dungeon list |
 | `/ak farm [stop \| pause \| resume \| reset]` | farm session |
 | `/ak bags \| junk` | quest item list, destroy leftover quest items |
 | `/ak export \| import` | share settings |

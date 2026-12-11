@@ -33,10 +33,7 @@ local FEATURES = {
         L["Escorts: the panel shows the escort's health and destination, the macro targets whatever attacks it, and a star marks the escort NPC."],
     } },
     { L["Dungeons"], {
-        L["Dungeon list: the dungeons for your level with their quests, WoW Forever's own dungeons included (/ak dungeon)."],
-        L["Dungeon prep: a checklist of the dungeon's quests to pick up (chain steps too), then the entrance on the map."],
-        L["Inside the dungeon: every objective in boss order, the next step highlighted and its mobs in the macro."],
-        L["Share popup: in a group, entering the dungeon offers to share your dungeon quests with the party."],
+        L["Dungeon list: the dungeons for your level with their quests, WoW Forever's own dungeons included, multi-wing dungeons split by wing (/ak dungeon)."],
     } },
     { L["City list"], {
         L["City list: in towns and villages, the quests to pick up nearby with XP, chain step and dungeon tags (town icon or /ak city)."],
@@ -63,7 +60,7 @@ local FEATURES = {
         L["Quest items tab: the items your quests still need with the cheapest price; click to search, Buy / Buy all with one confirmation."],
     } },
     { L["Settings"], {
-        L["Per-character settings: buffs, skipped quests, zone focus, dungeon prep and the farm session are kept per character."],
+        L["Per-character settings: buffs, skipped quests, zone focus and the farm session are kept per character."],
         L["Profile export / import: your settings as text to share (/ak export, /ak import)."],
         L["Self test: /ak selftest checks your live data and prints one summary line."],
         L["Debug sections: every feature has its own snapshot and an optional decision log; Options > Debug copies one section or all of them for a bug report (/ak debug <section>, /ak copy <section>)."],
@@ -77,7 +74,7 @@ local COMMANDS = {
     { "/ak ping", L["ping mode (ask / always / never)"] },
     { "/ak zone", L["zone focus on / off"] },
     { "/ak city", L["city list"] },
-    { "/ak dungeon [name | off]", L["dungeon list, dungeon prep"] },
+    { "/ak dungeon", L["dungeon list"] },
     { "/ak farm [stop | pause | resume | reset]", L["farm session"] },
     { "/ak bags | junk", L["quest item list, destroy leftover quest items"] },
     { "/ak export | import", L["share settings"] },

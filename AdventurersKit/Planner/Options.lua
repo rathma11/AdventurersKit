@@ -42,17 +42,6 @@ rt:Button(L["Reset kill pace"], 160,
         wipe(mobKills)
         NS.Print(L["Kill pace reset."])
     end, 2)
-rt:Header(L["Dungeon prep"])
-rt:Check(L["Offer dungeon mode when entering a dungeon"],
-    L["When you zone into a dungeon (and dungeon prep is not running for it), a question offers to switch the panel to "]
-    .. L["dungeon mode: its quests and objectives in boss order. Zone focus never hides the dungeon's quests there."],
-    function() return not QuestFocusDB.noDungeonModeAsk end,
-    function(v) QuestFocusDB.noDungeonModeAsk = not v end)
-rt:Check(L["Ask to share dungeon quests on entering"],
-    L["In dungeon prep, when you zone into the dungeon in a group, a small window asks whether to share your "]
-    .. L["dungeon quests with the party (tick the ones you want). Only out of combat, once per entry."],
-    function() return not QuestFocusDB.noShareAsk end,
-    function(v) QuestFocusDB.noShareAsk = not v end)
 rt:Header(L["Farm session"])
 rt:Check(L["Summary window when a farm session stops"],
     L["Stopping a farm session (the clock button or /ak farm stop) opens a window with the duration, kills, XP, "]

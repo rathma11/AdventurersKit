@@ -148,11 +148,13 @@ local function QuestsHere(zone)
 end
 
 local function MaybeAskZone()
-    -- dungeonban (instance) nincs zona fokusz kerdes / valtas: a dungeon questjei nem tunhetnek el;
-    -- helyette a dungeon mod ajanlata (PlannerPrepInside.lua)
+    -- dungeonban (instance) nincs zona fokusz kerdes / valtas: a dungeon questjei nem tunhetnek el
     if IsInInstance and IsInInstance() then
         NS.Debug("zone", "in an instance: no zone focus question or switch")
-        if NS.MaybeAskDungeonMode then NS.MaybeAskDungeonMode() end
+        -- a kint feldobott (meg nyitott) kerdes se maradjon fent bent
+        state.askZoneAfterCombat = nil
+        StaticPopup_Hide("QUESTFOCUS_ZONEFOCUS")
+        StaticPopup_Hide("QUESTFOCUS_ZONESWITCH")
         return
     end
     local zone = GetRealZoneText and GetRealZoneText() or GetZoneText()

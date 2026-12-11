@@ -193,7 +193,6 @@ end
 NS.AutoFocusNext = function(oldQid)
     if state.questId then return false end -- kozben mar valasztottal
     if NS.FarmViewing and NS.FarmViewing() then return false end
-    if NS.PrepActive and NS.PrepActive() then return false end
     Prune()
     local route = {}
     for _, r in ipairs(Route()) do
@@ -242,9 +241,9 @@ NS.DebugSnapshot("quest", function(out)
     out[#out + 1] = ("Focus: %s (%s) | complete: %s | objective: %s"):format(tostring(state.title or "-"), tostring(state.questId or "-"),
         tostring(state.isComplete), tostring(state.objIndex or "all"))
     local panel = NS.panel
-    out[#out + 1] = ("Panel: shown %s | hidden by you: %s | farm view: %s | prep: %s"):format(
+    out[#out + 1] = ("Panel: shown %s | hidden by you: %s | farm view: %s"):format(
         tostring(panel and panel:IsShown()), tostring(QuestFocusDB.hidePanel == true),
-        tostring(NS.FarmViewing and NS.FarmViewing() or false), tostring(NS.PrepActive and NS.PrepActive() or "-"))
+        tostring(NS.FarmViewing and NS.FarmViewing() or false))
     local skipped = {}
     for qid in pairs(Deferred(false)) do
         skipped[#skipped + 1] = ("%s%s"):format(tostring(qid), armed[qid] and "*" or "")

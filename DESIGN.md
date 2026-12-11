@@ -47,7 +47,7 @@ Normal text is the white of `GameFontHighlightSmall`. Dim text is `GameFontDisab
 
 Two kinds of frame, both from `CreateFrame("Frame", name, UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)`:
 
-| | Large window (panel, city list, dungeon list, share / copy windows) | Small box (buff reminder, quest popup, ping dialog, share dialog, toast, farm summary) |
+| | Large window (panel, city list, dungeon list, share / copy windows) | Small box (buff reminder, quest popup, ping dialog, toast, farm summary) |
 |---|---|---|
 | bgFile | `Interface\\Tooltips\\UI-Tooltip-Background` | same |
 | edgeFile | `Interface\\DialogFrame\\UI-DialogBox-Border` | `Interface\\Tooltips\\UI-Tooltip-Border` |
@@ -156,7 +156,7 @@ seg:Select(QuestFocusDB.pingMode)
 ```
 
 **Red circle (clear / abort / "don't watch this").** `Interface\\Buttons\\UI-GroupLoot-Pass-Up`,
-with `-Highlight` (ADD) and `-Down`. It is 16px (panel focus clear, dungeon prep abort), or 14px at the
+with `-Highlight` (ADD) and `-Down`. It is 16px (panel focus clear), or 14px at the
 end of a row (buff reminder). Use `S.ClearButton(parent, size)`.
 
 **Icon buttons in the panel's top row.** 16px, icon cropped with `SetTexCoord(0.08, 0.92, 0.08, 0.92)`,

@@ -1,7 +1,7 @@
 -- Dungeonok a szintedhez: a panel fejleceben a koponya gomb (es /ak dungeon).
 -- Az adatok a Questie-bol (classic dungeonok) es a beepitett Forever dungeon tablabol
 -- (Planner\DungeonQuests.lua) jonnek. A ForeverDungeonJournal addont nem olvassuk, csak
--- megnyitjuk, ha fent van (Shift+klikk, "Start dungeon" gomb).
+-- megnyitjuk, ha fent van (kattintas, "Start dungeon" gomb).
 local ADDON_NAME, NS = ...
 local L = NS.L
 
@@ -19,39 +19,6 @@ NS.ChainMarkup = function()
     -- utana egy szokoz: ne erjen ossze a 2/5 szoveggel
     if FDJ() then return "|TInterface\\AddOns\\ForeverDungeonJournal\\Media\\QuestChain:12:12|t " end
     return ""
-end
-
--- Egy quest elofeltetel lanca a Questie preQuestSingle / preQuestGroup mezoibol, a lanc
--- elejetol a quest elotti lepesig: { qid, ... } (ures, ha nincs elofeltetele). Elagazasnal
--- (preQuestGroup) a meg nem kesz agat kovetjuk, preQuestSingle-nel a mar kesz vagy az elso.
-local function PreOf(q)
-    local single = type(q.preQuestSingle) == "table" and q.preQuestSingle or nil
-    local group = type(q.preQuestGroup) == "table" and q.preQuestGroup or nil
-    if group and #group > 0 then
-        for _, p in ipairs(group) do
-            p = math.abs(tonumber(p) or 0)
-            if p > 0 and not NS.QuestIsDone(p) then return p end
-        end
-        return math.abs(tonumber(group[1]) or 0)
-    end
-    if single and #single > 0 then
-        for _, p in ipairs(single) do
-            if NS.QuestIsDone(p) then return p end
-        end
-        return tonumber(single[1])
-    end
-end
-NS.QuestChainSteps = function(qid)
-    local steps, seen = {}, { [qid] = true }
-    local q = NS.GetQuestieQuest(qid)
-    while q and #steps < 25 do
-        local p = PreOf(q)
-        if not p or p <= 0 or seen[p] then break end
-        seen[p] = true
-        table.insert(steps, 1, p)
-        q = NS.GetQuestieQuest(p)
-    end
-    return steps
 end
 
 -- dungeon nev -> { qid = true } a teljes Questie adatbazisbol (egyszer epitjuk, a te fajod /
@@ -126,7 +93,6 @@ local function InRange(lo, hi, level)
 end
 
 -- { name, lo, hi, quests = { {qid, name, level, requires, note, inLog, quest, startItem} } }
--- only: csak ez a dungeon, szintsavtol fuggetlenul (dungeon prep, Planner\Prep.lua)
 -- A Forever sajat dungeon questjei a te frakciodnak (Planner\DungeonQuests.lua)
 local function ForeverQuestIds(name)
     local faction = UnitFactionGroup and UnitFactionGroup("player")
@@ -147,12 +113,12 @@ local function BuiltinQuest(qid)
     if fq then return { Id = qid, name = fq[2], level = fq[3], requiredLevel = fq[4], builtin = true } end
 end
 
-local function CollectQuestie(level, only)
+local function CollectQuestie(level)
     local byName = {}
     local out = {}
     local function consider(name, lo, hi)
         if byName[name] then return end
-        if (only and name == only) or (not only and InRange(lo, hi, level)) then
+        if InRange(lo, hi, level) then
             local e = { name = name, lo = lo, hi = hi, quests = {} }
             byName[name] = e
             out[#out + 1] = e
@@ -336,32 +302,11 @@ local function Row(i)
     local hl = r:CreateTexture(nil, "HIGHLIGHT")
     hl:SetAllPoints()
     hl:SetColorTexture(1, 1, 1, 0.08)
-    -- dungeon (fejlec) sor: "Prep" gomb a dungeon prep modhoz (Planner\Prep.lua)
-    -- (a WoW sajat gombja, kompakt: a sor magassagaban; NS.Style.Button)
-    r.prep = NS.Style.Button(r, L["Prep"], 40, DJ_ROW_H - 1)
-    r.prep:SetPoint("RIGHT", r, "RIGHT", -150, 0)
-    r.prep:SetScript("OnClick", function(self)
-        local row = self:GetParent()
-        if row.dungeon and NS.StartPrep then NS.StartPrep(row.dungeon) end
-        dj:Hide()
-    end)
-    r.prep:SetScript("OnEnter", function(self)
-        NS.Style.Tip.Simple(self, "ANCHOR_RIGHT", L["Prep this dungeon"],
-            L["The quest panel lists this dungeon's quests you can still pick up (nearest first, with the marker on the quest giver), then the entrance. Same as /ak dungeon <name>, or a click on the row."])
-    end)
-    r.prep:SetScript("OnLeave", function() GameTooltip:Hide() end)
-    r.prep:Hide()
     r:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     r:SetScript("OnClick", function(self, button)
         local d = self.data
         if not d then return end
-        -- kattintas (dungeon vagy quest sor): dungeon prep mod erre a dungeonra; Shift+klikk: a
-        -- regi mod (Dungeon Journal oldal, Journal nelkul marker a quest adora)
-        if not IsShiftKeyDown() then
-            if self.dungeon and NS.StartPrep then NS.StartPrep(self.dungeon) end
-            dj:Hide()
-            return
-        end
+        -- kattintas: a Dungeon Journal oldala (ha fent van), kulonben marker a quest adora
         if FDJ() then
             OpenInJournal(self.dungeon, d.qid)
         elseif d.qid then
@@ -384,8 +329,9 @@ local function Row(i)
             tt = Tip.Begin(self, "ANCHOR_RIGHT", self.dungeon or "?")
             Tip.Text(tt, (L["Level %d-%d"]):format(d.lo, d.hi))
         end
-        Tip.Hints(tt, L["Click: prep this dungeon (its quests on the panel, then the entrance)"],
-            (FDJ() or d.qid) and (FDJ() and L["Shift+click: open in Dungeon Journal"] or L["Shift+click: marker on the quest giver"]) or nil)
+        if FDJ() or d.qid then
+            Tip.Hints(tt, FDJ() and L["Click: open in Dungeon Journal"] or L["Click: marker on the quest giver"])
+        end
         GameTooltip:Show()
     end)
     r:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -406,8 +352,6 @@ local function Refresh()
         n = n + 1
         local h = Row(n)
         h.data, h.dungeon = e, e.name
-        h.prep:Show()
-        h.text:SetPoint("RIGHT", -188, 0)
         local fits = level >= e.lo and level <= e.hi
         h.bg:SetColorTexture(0.75, 0.25, 0.1, fits and 0.30 or 0.14)
         h.text:SetText(("|cffffa070%s|r"):format(e.name))
@@ -422,8 +366,6 @@ local function Refresh()
             nq = nq + 1
             local r = Row(n)
             r.data, r.dungeon = q, e.name
-            r.prep:Hide()
-            r.text:SetPoint("RIGHT", -150, 0)
             r.bg:SetColorTexture(0, 0, 0, 0)
             local col = GetQuestDifficultyColor and q.level and GetQuestDifficultyColor(q.level)
             local hex = col and ("|cff%02x%02x%02x"):format(col.r * 255, col.g * 255, col.b * 255) or "|cffffffff"
@@ -445,7 +387,6 @@ local function Refresh()
         n = 1
         local r = Row(1)
         r.data, r.dungeon = nil, nil
-        r.prep:Hide()
         r.bg:SetColorTexture(0, 0, 0, 0)
         r.text:SetText("|cff999999" .. L["No dungeon for your level right now."] .. "|r")
         r.right:SetText("")
@@ -460,35 +401,16 @@ local function Refresh()
     scroll:SetPoint("BOTTOMRIGHT", dj, "TOPLEFT", DJ_W - (needBar and 34 or 12), -38 - visH)
     if scroll.ScrollBar then scroll.ScrollBar:SetShown(needBar) end
     if not needBar then scroll:SetVerticalScroll(0) end
-    dj.foot:SetText(L["Click a dungeon or quest: dungeon prep (its quests on the panel, then an arrow to the entrance; /ak dungeon <name>)."]
-        .. "\n" .. (f and L["Shift+click: opens the quest in Dungeon Journal. Wheel: scroll. Drag to move."]
-        or L["Shift+click: marker on the quest giver. Wheel: scroll. Drag to move. (Dungeon Journal addon: more dungeons and details.)"]))
+    dj.foot:SetText(f and L["Click: opens the quest in Dungeon Journal. Wheel: scroll. Drag to move."]
+        or L["Click a quest: marker on the quest giver. Wheel: scroll. Drag to move. (Dungeon Journal addon: more dungeons and details.)"])
     dj.foot:ClearAllPoints()
     dj.foot:SetPoint("TOPLEFT", dj, "TOPLEFT", 14, -38 - visH - 6)
     dj:SetHeight(38 + visH + 14 + (dj.foot:GetStringHeight() or 12) + 8)
 end
 
--- Egy dungeon questjei (szintsavtol fuggetlenul): { name, lo, hi, quests } vagy nil
-NS.CollectDungeon = function(name)
-    local level = UnitLevel("player") or 1
-    return CollectQuestie(level, name)[1]
-end
 -- A "Dungeons for your level" lista adatai (a tesztekhez is)
 NS.DungeonsForLevel = function(level)
     return CollectQuestie(level or UnitLevel("player") or 1)
-end
--- Ismert dungeon nevek: a classic lista, a Forever dungeonok, plusz a bejarat tabla
-NS.DungeonNames = function()
-    local seen, out = {}, {}
-    local function add(n) if n and not seen[n] then seen[n] = true; out[#out + 1] = n end end
-    for _, c in ipairs(CLASSIC) do add(c[1]) end
-    for _, d in ipairs(NS.ForeverDungeons or {}) do add(d[1]) end
-    for name in pairs(NS.DungeonEntrances or {}) do
-        -- szarnyakra bontott dungeon szuloje (pl. "Scarlet Monastery") nem kulon dungeon
-        if not (NS.DungeonWingsOf and NS.DungeonWingsOf(name)) then add(name) end
-    end
-    table.sort(out)
-    return out
 end
 
 NS.ToggleDungeonList = function()

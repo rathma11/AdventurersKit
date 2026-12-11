@@ -81,9 +81,6 @@ local function SlashHandler(msg)
         if NS.ToggleCityList then NS.ToggleCityList() end
     elseif msg == "dungeon" or msg == "dungeons" then
         if NS.ToggleDungeonList then NS.ToggleDungeonList() end
-    elseif msg:match("^dungeons?%s") then
-        -- /ak dungeon <nev> (reszleges nev is): dungeon prep mod; /ak dungeon off: vege
-        if NS.PrepCommand then NS.PrepCommand(raw:match("^%S+%s+(.+)$")) end
     elseif msg == "farm" or msg:match("^farm%s") then
         -- Planner\Farm.lua: /ak farm (start / stop), /ak farm pause | resume | reset
         if NS.FarmCommand then NS.FarmCommand(msg:match("^farm%s+(%S+)")) end
@@ -189,7 +186,7 @@ local function SlashHandler(msg)
         Print(L["  /ak unmark - remove marker"])
         Print(L["  /ak clear - clear selection + marker"])
         Print(L["  /ak city - open / close the city list (also outside towns)"])
-        Print(L["  /ak dungeon - dungeon list; /ak dungeon <name> - dungeon prep (quests, then the entrance); /ak dungeon off - end it"])
+        Print(L["  /ak dungeon - dungeons for your level and their quests"])
         Print(L["  /ak farm - start / stop a farm session; /ak farm pause | resume | reset | show"])
         Print(L["  /ak chat - toggle chat messages; /ak notes - release notes"])
         Print(L["  /ak selftest - quick self test (Questie data, macro, settings, tables)"])
