@@ -1536,7 +1536,7 @@ test("buffs: an active Well Fed counts by its spell description (no eating watch
     desc = "Increases spell damage by 1. Experience gained from kills is increased by 5%."
     W.Fire("SPELL_DATA_LOAD_RESULT", WF, true)
     check(not contains(foodLine(), "none"), "XP Well Fed counts")
-    eq(QuestFocusDB.xpWellFedIds[WF], true, "remembered account-wide")
+    check(type(QuestFocusDB.xpWellFedIds[WF]) == "string", "remembered account-wide, with the evidence")
     -- a plain Well Fed with a full description stays non-XP
     local PLAIN = 1248998
     C_Spell.GetSpellDescription = function(id) if id == PLAIN then return "Increases Spirit by 6." end return "" end
@@ -1548,6 +1548,54 @@ test("buffs: an active Well Fed counts by its spell description (no eating watch
     W.Fire("UNIT_AURA", "player")
     C_Spell.GetSpellDescription = saveDesc
     QuestFocusDB.xpWellFedIds[WF] = nil
+end)
+
+test("buffs: XP Well Fed marks need evidence; a learned XP Well Fed makes its food XP food", function()
+    local WF, PLAIN = 1249597, 1249598
+    local saveDesc = C_Spell.GetSpellDescription
+    local descs = { [WF] = "Increases spell damage by 22. Experience gained from kills is increased by 5%.",
+                    [PLAIN] = "Increases spell damage by 22." }
+    C_Spell.GetSpellDescription = function(id) return descs[id] or "" end
+    QuestFocusDB.xpWellFedIds = QuestFocusDB.xpWellFedIds or {}
+    QuestFocusDB.xpWellFedIds[WF], QuestFocusDB.xpWellFedIds[PLAIN] = nil, nil
+    -- real evidence: stored as the matched text
+    W.player.auras = { { name = "Well Fed", spellId = WF, duration = 900, expires = W.time + 900, noSource = true } }
+    W.Fire("UNIT_AURA", "player")
+    W.Advance(1)
+    NS.BuffDebugLines()
+    local m = QuestFocusDB.xpWellFedIds[WF]
+    check(type(m) == "string" and contains(m, "experience gained from kills"), "evidence stored: " .. tostring(m))
+    -- an old mark without evidence is checked again and dropped when the description has no XP
+    QuestFocusDB.xpWellFedIds[PLAIN] = true
+    W.player.auras = { { name = "Well Fed", spellId = PLAIN, duration = 900, expires = W.time + 900, noSource = true } }
+    W.Fire("UNIT_AURA", "player")
+    W.Advance(1)
+    local text = table.concat(NS.BuffDebugLines(), "\n")
+    eq(QuestFocusDB.xpWellFedIds[PLAIN], nil, "false mark removed")
+    check(contains(text, "aura Well Fed (1249598) 900s mine=true xp=false"), "plain Well Fed not XP: " .. text)
+    -- food whose tooltip has no XP text, but whose learned Well Fed is a proven XP one
+    local saveContents, saveTip = W.contents, C_TooltipInfo.GetBagItem
+    C_TooltipInfo.GetBagItem = function(bag, slot)
+        local it = W.contents[bag] and W.contents[bag][slot]
+        if not it then return { lines = {} } end
+        return { lines = { { leftText = "Fish " .. it.id }, { leftText = "Use: Restores 1,673 health over 30 sec. Must remain "
+            .. "seated while eating. If you spend at least 10 sec eating, you will become well fed and gain 22 Spell Damage for 15 min." } } }
+    end
+    W.contents = { [0] = { size = 2, { id = 8821, count = 4 }, { id = 8822, count = 4 } } }
+    for b = 1, 4 do W.contents[b] = { size = 0 } end
+    QuestFocusDB.buffLearn[8821], QuestFocusDB.buffLearnId[8821] = "Well Fed", WF
+    QuestFocusDB.buffLearn[8822], QuestFocusDB.buffLearnId[8822] = "Well Fed", PLAIN
+    NS.ClearFoodCache()
+    local xp, other = NS.FoodCandidates()
+    eq(xp[1], 8821, "learned XP Well Fed: its food counts as XP food")
+    eq(#xp, 1, "only that one")
+    eq(other[1], 8822, "the plain one stays other food")
+    W.player.auras = {}
+    W.Fire("UNIT_AURA", "player")
+    for _, id in ipairs({ 8821, 8822 }) do QuestFocusDB.buffLearn[id], QuestFocusDB.buffLearnId[id] = nil, nil end
+    QuestFocusDB.xpWellFedIds[WF] = nil
+    W.contents, C_TooltipInfo.GetBagItem, C_Spell.GetSpellDescription = saveContents, saveTip, saveDesc
+    NS.ClearFoodCache()
 end)
 
 test("buffs: paladin Blessing row counts only your own blessing", function()

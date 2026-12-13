@@ -550,10 +550,16 @@ local xpAuraCache = {}
 local xpAuraText = {} -- debug: mit olvastunk ki (spellId -> szoveg)
 local xpAuraSrc = {}  -- debug: honnan (spellId -> "tooltip 2 lines, desc -")
 
--- XP bonusz a szovegben (kisbetusen): "experience gained from kills", "% experience", "XP", "exp."
+-- XP bonusz a szovegben (kisbetusen): "experience gained from kills", "5% exp", "XP".
+-- Masodik ertek: a bizonyitek (a talalat korul par szo), ezt jegyezzuk meg es irjuk ki.
 local function HasXPText(tip)
-    return tip:find("experience", 1, true) ~= nil or tip:find("%f[%w]xp%f[%W]") ~= nil
-        or tip:find("%d+%%%s*exp%f[%W]") ~= nil or tip:find("%f[%w]exp%.") ~= nil
+    for _, p in ipairs({ { "experience", true }, { "%d+%%%s*exp%f[%W]" }, { "%f[%w]xp%f[%W]" } }) do
+        local s, e = tip:find(p[1], 1, p[2])
+        if s then
+            return true, tip:sub(math.max(1, s - 40), e + 40):gsub("\n", " / ")
+        end
+    end
+    return false
 end
 NS.BuffsHasXPText = HasXPText
 
@@ -596,21 +602,31 @@ end
 local spellRetry = {} -- spellId -> hanyszor kertuk mar a betoltest
 local function IsXPAura(a)
     if not a or not a.spellId or a.spellId == 429959 then return false end
-    -- korabban (barmelyik karakteren) XP-snek talalt Well Fed
-    if QuestFocusDB.xpWellFedIds and QuestFocusDB.xpWellFedIds[a.spellId] then return true end
+    if XP_WELLFED_SEED[a.spellId] then return true end
+    -- korabban (barmelyik karakteren) XP-snek talalt Well Fed: a bizonyitek (a talalt szoveg)
+    -- van eltarolva. A regi, bizonyitek nelkuli jelolest (true) ujra ellenorizzuk.
+    local mark = QuestFocusDB.xpWellFedIds and QuestFocusDB.xpWellFedIds[a.spellId]
+    if type(mark) == "string" then return true end
     local cached = xpAuraCache[a.spellId]
     if cached ~= nil then return cached end
-    if InCombatLockdown() or not a.index then return false end
+    if InCombatLockdown() or not a.index then return mark == true end
     local text, hasDesc = AuraText(a)
     -- pl. Well Fed: "experience gained from kills increased by 5%"
-    local isXP = HasXPText(text:lower())
+    local isXP, evidence = HasXPText(text:lower())
     xpAuraText[a.spellId] = text:gsub("\n", " / ")
     if isXP then
         xpAuraCache[a.spellId] = true
         QuestFocusDB.xpWellFedIds = QuestFocusDB.xpWellFedIds or {}
-        QuestFocusDB.xpWellFedIds[a.spellId] = true
+        QuestFocusDB.xpWellFedIds[a.spellId] = evidence
+        if NS.ClearFoodCache then NS.ClearFoodCache() end -- a hozza tanult kaja XP kaja lett
     elseif hasDesc then
         xpAuraCache[a.spellId] = false
+        -- bizonyitek nelkuli regi jeloles, de a teljes szovegben nincs XP: toroljuk
+        if mark == true then
+            QuestFocusDB.xpWellFedIds[a.spellId] = nil
+            if NS.ClearFoodCache then NS.ClearFoodCache() end
+        end
+        isXP = false
     else
         -- a leiras meg nem toltott be: kerjuk, es kesobb ujra nezzuk (SPELL_DATA_LOAD_RESULT / par mp)
         spellRetry[a.spellId] = (spellRetry[a.spellId] or 0) + 1
@@ -621,6 +637,8 @@ local function IsXPAura(a)
                 C_Timer.After(2, function() if NS.RebuildBuffBar then NS.RebuildBuffBar() end end)
             end
         end
+        -- a regi jeloles a leiras betolteseig ervenyes marad
+        isXP = mark == true
     end
     return isXP
 end
@@ -1049,6 +1067,7 @@ NS.BuffDebugLines = function()
     local learnedTxt = {}
     for item, sid in pairs(QuestFocusDB.buffLearnId or {}) do
         local isXP = XP_FOOD_SEED[item] or foodKind[item] == "xp"
+            or (NS.BuffsLearnedXPFood and NS.BuffsLearnedXPFood(item))
         learnedTxt[#learnedTxt + 1] = ("%s=%s(%s)%s"):format(tostring(item), tostring(DB().buffLearn[item]),
             tostring(sid), isXP and " XP" or "")
     end
@@ -1059,7 +1078,13 @@ NS.BuffDebugLines = function()
             local xp = IsXPAura(a)
             out[#out + 1] = ("  aura %s (%s) %ds mine=%s xp=%s [%s]: %s"):format(name, tostring(a.spellId),
                 math.floor(a.duration), tostring(a.mine), tostring(xp),
-                tostring(a.spellId and xpAuraSrc[a.spellId] or (QuestFocusDB.xpWellFedIds and QuestFocusDB.xpWellFedIds[a.spellId] and "remembered XP" or "-")),
+                tostring(a.spellId and xpAuraSrc[a.spellId] or (function()
+                    if XP_WELLFED_SEED[a.spellId] then return "known XP Well Fed" end
+                    local m = QuestFocusDB.xpWellFedIds and QuestFocusDB.xpWellFedIds[a.spellId]
+                    if type(m) == "string" then return "remembered XP, evidence: \"" .. m .. "\"" end
+                    if m == true then return "remembered XP, no evidence (re-checked out of combat)" end
+                    return "-"
+                end)()),
                 (a.spellId and xpAuraText[a.spellId] or "-"):sub(1, 160))
         end
     end
@@ -1562,7 +1587,13 @@ local function UpdateAlert(auras)
             key = key .. slot.key .. tostring(a.id or a.name) .. tostring(a.coveredBy or "") .. ";"
         elseif not a and slot.key == "food" and not left and not NS.BuffSlotOff("food") then
             -- nincs XP kaja a taskaban: csak szolunk, gomb nelkul
-            need[#need + 1] = { slot = slot, left = nil, info = L["no XP food in your bags - buy some at a vendor, or cook one if you can"] }
+            local info = L["no XP food in your bags - buy some at a vendor, or cook one if you can"]
+            local okF, _, other = pcall(NS.FoodCandidates)
+            if okF and type(other) == "table" and other[1] then
+                -- van kaja, csak nem XP-s: megnevezzuk, hogy ne tunjon hibanak
+                info = (L["no XP food in your bags (%s is not XP food)"]):format(GetItemInfo(other[1]) or ("item " .. other[1]))
+            end
+            need[#need + 1] = { slot = slot, left = nil, info = info }
             key = key .. "food:none;"
         elseif not a and slot.customSpell and not left and not dismissed[slot.key] and SlotActive(slot) then
             -- sajat buff, amit nem te teszel fel (pl. mas classe): csak szolunk
@@ -1916,6 +1947,15 @@ end
 
 local foodCache -- { xp, other }: taska valtozasig (BAG_UPDATE_DELAYED torli)
 local foodRetries = 0 -- csonka tooltip: par mp mulva ujra (taska valtozaskor ujraindul)
+-- Az item megtanult buffja (spellId) ismert / bizonyitottan XP-s Well Fed-e
+local function LearnedXPFood(id)
+    local sid = QuestFocusDB.buffLearnId and QuestFocusDB.buffLearnId[id]
+    if not sid then return false end
+    local mark = QuestFocusDB.xpWellFedIds and QuestFocusDB.xpWellFedIds[sid]
+    return XP_WELLFED_SEED[sid] == true or type(mark) == "string"
+end
+NS.BuffsLearnedXPFood = LearnedXPFood
+
 local function FoodCandidates()
     if foodCache then return foodCache[1], foodCache[2] end
     local xp, other, seen = {}, {}, {}
@@ -1927,6 +1967,8 @@ local function FoodCandidates()
             if id and not seen[id] then
                 seen[id] = true
                 local kind = FoodKind(bag, s, id)
+                -- a kaja tooltipje nem ir XP-t, de a megtanult Well Fed-je XP-s (bizonyitekkal): XP kaja
+                if kind == "food" and LearnedXPFood(id) then kind = "xp" end
                 -- csak amit mar ehetsz (szint kovetelmeny)
                 if kind and ReqLevel(id) <= myLevel then
                     if kind == "xp" then xp[#xp + 1] = id else other[#other + 1] = id end
