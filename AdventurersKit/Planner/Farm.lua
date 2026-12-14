@@ -224,6 +224,12 @@ function F.Totals(fd, now)
         t.eta = F.EtaSeconds(t.need, t.baseH, t.restedLeft)
     end
     if fd.moneyStart then t.net = (GetMoney() or 0) - fd.moneyStart end
+    -- consumables (Planner\FarmConsumables.lua) es a tiszta haszon: loot ertek - consumables
+    t.loot = t.money + (F.AHSource() and t.best or t.vendor)
+    t.cons = F.ConsCost and F.ConsCost(fd) or { total = 0, list = {} }
+    t.consCost = t.cons.total or 0
+    t.profit = t.loot - t.consCost
+    if t.elapsed >= 60 then t.profitH = t.profit / h end
     return t
 end
 
@@ -272,7 +278,10 @@ function F.OnMoneyMsg(msg)
     local fd = DB()
     if not (fd and fd.running) or fd.paused then return end
     local c = F.ParseMoney(msg)
-    if c > 0 then fd.money = (fd.money or 0) + c end
+    if c > 0 then
+        fd.money = (fd.money or 0) + c
+        F.AttributeMoney(fd, c)
+    end
     NS.Debug("farm", "money %s -> %d copper (looted total %d)", tostring(msg), c, fd.money or 0)
 end
 
@@ -291,6 +300,7 @@ function F.OnLootMsg(msg)
     rec.n = (rec.n or 0) + n
     rec.link = rec.link or link
     ItemPrice(rec, id)
+    F.AttributeItem(fd, id, n)
 end
 
 function F.OnItemInfo(id)
@@ -313,7 +323,283 @@ function F.OnKillMsg(msg)
     fd.killCount = (fd.killCount or 0) + 1
     fd.rested = (fd.rested or 0) + F.ParseRested(msg)
     -- kill XP (a rested bonusszal egyutt): a tobbi XP (quest leadas, felfedezes) = osszes - kill XP
-    fd.killXP = (fd.killXP or 0) + (tonumber(msg:match("you gain (%d+) experience")) or 0)
+    local xp = tonumber(msg:match("you gain (%d+) experience")) or 0
+    fd.killXP = (fd.killXP or 0) + xp
+    F.RecordKill(fd, name, xp, F.InCombat(), GetTime())
+end
+
+---------------------------------------------------------------------------
+-- Mobonkent es pullonkent (prot paladin nagy AoE pullok)
+-- fd.mobs[nev] = { n, xp, minL, maxL, money, items = { [itemID] = db }, itemN }
+-- fd.pullList = { { n, xp, d (mp harcban), c (rez), i (item db) }, ... } (max PULL_CAP)
+-- A kill a CHAT_MSG_COMBAT_XP_GAIN uzenetbol jon (a combat log ezen a kliensen tiltott, lasd
+-- Planner\Events.lua), ezert az XP nelkuli (szurke) mob kill nem szamit.
+-- A mob szintje: amit a celpont / mouseover / nameplate mutatott errol a nevrol (UnitLevel).
+-- Loot: a LOOT_OPENED forras GUID-jabol (GetLootSourceInfo) a mob neve; ha nem ismert, az utolso
+-- megolt mob kapja. Egy pull = egy harc (PLAYER_REGEN_DISABLED .. ENABLED) killjei; a harc utani
+-- loot az utolso pullhoz megy.
+---------------------------------------------------------------------------
+local PULL_CAP = 2000
+local seenLevel = {}  -- mob nev -> { min, max } (csak memoriaban)
+local guidName = {}   -- GUID -> mob nev
+local npcName = {}    -- NPC ID -> mob nev
+local combatStart, lastPullEnd
+local lootPending     -- { at, money = { { name, c } }, items = { [id] = { { name, n } } } }
+
+function F.InCombat()
+    if InCombatLockdown and InCombatLockdown() then return true end
+    local ok, c = pcall(UnitAffectingCombat, "player")
+    return ok and c == true
+end
+
+-- "Creature-0-1-2-3-<npcID>-<spawn>" -> tipus, npcID
+function F.GuidNpc(guid)
+    if type(guid) ~= "string" or NS.IsSecret(guid) then return end
+    local kind, id = guid:match("^(%a+)%-[^%-]*%-[^%-]*%-[^%-]*%-[^%-]*%-(%d+)")
+    return kind, tonumber(id)
+end
+
+-- egy unit (celpont, mouseover, nameplate) neve, GUID-ja, szintje; secret / jatekos / barat: kimarad
+function F.SeeUnit(unit)
+    local fd = DB()
+    if not (fd and fd.running) then return end
+    pcall(function()
+        if not UnitExists(unit) or UnitIsPlayer(unit) then return end
+        local att = UnitCanAttack("player", unit)
+        if NS.IsSecret(att) or not att then return end
+        local name, guid, lvl = UnitName(unit), UnitGUID(unit), UnitLevel(unit)
+        if type(name) ~= "string" or NS.IsSecret(name) or name == "" then return end
+        if type(guid) == "string" and not NS.IsSecret(guid) then
+            guidName[guid] = name
+            local kind, id = F.GuidNpc(guid)
+            if id and (kind == "Creature" or kind == "Vehicle") then npcName[id] = name end
+        end
+        if not NS.IsSecret(lvl) then
+            lvl = tonumber(lvl)
+            if lvl and lvl > 0 then
+                local s = seenLevel[name]
+                if not s then seenLevel[name] = { lvl, lvl }
+                else s[1], s[2] = math.min(s[1], lvl), math.max(s[2], lvl) end
+                local m = fd.mobs and fd.mobs[name]
+                if m then
+                    m.minL, m.maxL = math.min(m.minL or lvl, lvl), math.max(m.maxL or lvl, lvl)
+                end
+            end
+        end
+    end)
+end
+
+local function MobRec(fd, name)
+    fd.mobs = fd.mobs or {}
+    local m = fd.mobs[name]
+    if not m then
+        m = { n = 0, xp = 0, money = 0, items = {}, itemN = 0 }
+        fd.mobs[name] = m
+    end
+    return m
+end
+
+function F.CombatStart(now) combatStart = now or GetTime() end
+
+-- harc vege: a nyitott pull lezarul (hossza a harc ideje)
+function F.CombatEnd(fd, now)
+    fd = fd or DB()
+    now = now or GetTime()
+    if fd and fd.pullOpen then
+        local p = fd.pullList and fd.pullList[fd.pullOpen]
+        if p and p.t0 then p.d = math.max(0, now - p.t0) end
+        if p then p.t0 = nil end
+        fd.pullOpen = nil
+        lastPullEnd = now
+    end
+    combatStart = nil
+end
+
+-- egy kill: mob rekord (db, XP, szint) es a pull (harcban az aktualis, kulonben ha most ert
+-- veget egy harc, ahhoz, egyebkent egy 1 mobos pull)
+function F.RecordKill(fd, name, xp, inCombat, now)
+    if not (fd and type(name) == "string" and name ~= "") then return end
+    now = now or GetTime()
+    xp = tonumber(xp) or 0
+    local m = MobRec(fd, name)
+    m.n, m.xp = m.n + 1, m.xp + xp
+    local s = seenLevel[name]
+    if s then m.minL, m.maxL = math.min(m.minL or s[1], s[1]), math.max(m.maxL or s[2], s[2]) end
+    fd.lastMob = name
+    fd.pullList = fd.pullList or {}
+    local p
+    if fd.pullOpen then
+        p = fd.pullList[fd.pullOpen]
+    elseif inCombat then
+        p = { n = 0, xp = 0, d = 0, c = 0, i = 0, t0 = combatStart or now }
+        if #fd.pullList >= PULL_CAP then table.remove(fd.pullList, 1) end
+        fd.pullList[#fd.pullList + 1] = p
+        fd.pullOpen = #fd.pullList
+    elseif lastPullEnd and now - lastPullEnd < 5 and fd.pullList[#fd.pullList] then
+        p = fd.pullList[#fd.pullList] -- a harc vege utan meghalt (DoT, Consecration)
+    else
+        p = { n = 0, xp = 0, d = 0, c = 0, i = 0 }
+        if #fd.pullList >= PULL_CAP then table.remove(fd.pullList, 1) end
+        fd.pullList[#fd.pullList + 1] = p
+    end
+    if p then p.n, p.xp = p.n + 1, p.xp + xp end
+end
+
+-- loot ablak: forrasonkent (GUID) melyik mobbol mi jon (penz: a forras mennyisege a rez)
+function F.OnLootOpened()
+    local fd = DB()
+    if not (fd and fd.running) or fd.paused then return end
+    if not (GetNumLootItems and GetLootSourceInfo) then return end
+    local pend = { at = GetTime(), money = {}, items = {} }
+    local function NameOf(guid)
+        if type(guid) ~= "string" or NS.IsSecret(guid) then return nil end
+        local kind, id = F.GuidNpc(guid)
+        if kind and kind ~= "Creature" and kind ~= "Vehicle" then return false end -- lada, banyaszat: nem mob
+        return guidName[guid] or (id and npcName[id]) or nil
+    end
+    pcall(function()
+        for slot = 1, (GetNumLootItems() or 0) do
+            local link = GetLootSlotLink and GetLootSlotLink(slot)
+            local id = type(link) == "string" and not NS.IsSecret(link) and tonumber(link:match("item:(%d+)")) or nil
+            local src = { GetLootSourceInfo(slot) }
+            for k = 1, #src, 2 do
+                local name, q = NameOf(src[k]), tonumber(src[k + 1]) or 0
+                if id then
+                    pend.items[id] = pend.items[id] or {}
+                    table.insert(pend.items[id], { name = name, n = math.max(1, q) })
+                elseif q > 0 then
+                    table.insert(pend.money, { name = name, c = q })
+                end
+            end
+        end
+    end)
+    lootPending = pend
+end
+
+local function Pending()
+    if lootPending and GetTime() - lootPending.at < 60 then return lootPending end
+end
+
+local function LastPull(fd) return fd.pullList and fd.pullList[#fd.pullList] end
+
+-- item loot -> mob(ok) es pull; nev nelkuli forras (nem ismert GUID): az utolso megolt mob,
+-- false (lada / banyaszat): egyik mob sem
+function F.AttributeItem(fd, id, n)
+    local list = Pending() and Pending().items[id]
+    local left, object = n, false
+    local function give(name, k)
+        if not name then return end
+        local m = MobRec(fd, name)
+        m.items[id] = (m.items[id] or 0) + k
+        m.itemN = m.itemN + k
+    end
+    while left > 0 and list and list[1] do
+        local e = list[1]
+        local take = math.min(left, e.n)
+        if e.name == false then object = true else give(e.name or fd.lastMob, take) end
+        e.n, left = e.n - take, left - take
+        if e.n <= 0 then table.remove(list, 1) end
+    end
+    if left > 0 and not object then give(fd.lastMob, left) end
+    local p = LastPull(fd)
+    if p then p.i = (p.i or 0) + n end
+end
+
+-- penz loot: a loot ablak forrasai kozott aranyosan, kulonben az utolso megolt mob
+function F.AttributeMoney(fd, c)
+    local pend = Pending()
+    local list, total = pend and pend.money or {}, 0
+    for _, e in ipairs(list) do total = total + e.c end
+    if total > 0 then
+        local given = 0
+        for k, e in ipairs(list) do
+            local part = (k == #list) and (c - given) or math.floor(c * e.c / total + 0.5)
+            given = given + part
+            local name = e.name
+            if name == nil then name = fd.lastMob end
+            if name and part > 0 then local m = MobRec(fd, name); m.money = m.money + part end
+        end
+        pend.money = {}
+    elseif fd.lastMob then
+        local m = MobRec(fd, fd.lastMob)
+        m.money = m.money + c
+    end
+    local p = LastPull(fd)
+    if p then p.c = (p.c or 0) + c end
+end
+
+-- egy item darabjanak erteke (AH aron, ha van aukcios addon, kulonben vendor)
+local function UnitValue(fd, id)
+    local rec = fd.items and fd.items[id]
+    if not rec or (rec.n or 0) <= 0 then return 0 end
+    local v, b = ItemValue(rec, id)
+    if v == nil then return 0 end
+    return (F.AHSource() and b or v) / rec.n
+end
+
+-- mobonkenti tabla, a legtobbet olt elol
+function F.MobStats(fd)
+    fd = fd or DB()
+    local out = {}
+    for name, m in pairs(fd and fd.mobs or {}) do
+        local value = 0
+        for id, n in pairs(m.items or {}) do value = value + n * UnitValue(fd, id) end
+        out[#out + 1] = { name = name, n = m.n or 0, xp = m.xp or 0, avgXP = (m.n or 0) > 0 and m.xp / m.n or nil,
+            minL = m.minL, maxL = m.maxL, money = m.money or 0, itemN = m.itemN or 0, value = value, items = m.items }
+    end
+    table.sort(out, function(a, b)
+        if a.n ~= b.n then return a.n > b.n end
+        return a.name < b.name
+    end)
+    return out
+end
+
+function F.LevelText(minL, maxL)
+    if not minL then return nil end
+    if minL == maxL then return tostring(minL) end
+    return minL .. "-" .. maxL
+end
+
+-- "Scarlet Defender x30 (51-53)"
+function F.MobLabel(m)
+    local lv = F.LevelText(m.minL, m.maxL)
+    return m.name .. " x" .. m.n .. (lv and (" (" .. lv .. ")") or "")
+end
+
+-- "avg 1,250 XP | 2g 10s | 14 items (4g)"
+function F.MobLine(m, plain)
+    local parts = { (L["avg %s XP"]):format(m.avgXP and Num(m.avgXP) or "0") }
+    parts[#parts + 1] = F.FormatMoney(m.money, plain)
+    parts[#parts + 1] = (L["%d items"]):format(m.itemN) .. (m.value > 0 and (" (" .. F.FormatMoney(m.value, plain) .. ")") or "")
+    return table.concat(parts, " | ")
+end
+
+-- pull statisztika: db, atlag mob, legnagyobb, atlag XP, XP / perc harcban
+function F.PullStats(fd)
+    fd = fd or DB()
+    local s = { count = 0, mobs = 0, xp = 0, time = 0, money = 0, items = 0 }
+    for _, p in ipairs(fd and fd.pullList or {}) do
+        if (p.n or 0) > 0 then
+            s.count, s.mobs, s.xp = s.count + 1, s.mobs + p.n, s.xp + (p.xp or 0)
+            s.time = s.time + (p.d or 0)
+            s.money, s.items = s.money + (p.c or 0), s.items + (p.i or 0)
+            if not s.biggest or p.n > s.biggest.n or (p.n == s.biggest.n and (p.xp or 0) > (s.biggest.xp or 0)) then
+                s.biggest = p
+            end
+        end
+    end
+    if s.count > 0 then
+        s.avgMobs = s.mobs / s.count
+        s.avgXP = s.xp / s.count
+    end
+    if s.time >= 1 then s.xpMin = s.xp / (s.time / 60) end
+    return s
+end
+
+-- tests\run.lua: a memoriabeli cache-ek
+function F.ResetMobCache()
+    wipe(seenLevel); wipe(guidName); wipe(npcName)
+    combatStart, lastPullEnd, lootPending = nil, nil, nil
 end
 
 ---------------------------------------------------------------------------
@@ -434,7 +720,9 @@ function F.PanelLines(t, fd)
     else
         out[#out + 1] = ico("Interface\\COMMON\\Indicator-Gray") .. lab(L["To level"]) .. L["max level"]
     end
+    local ps = F.PullStats(fd)
     out[#out + 1] = ico("Interface\\TargetingFrame\\UI-RaidTargetingIcon_8") .. lab(L["Mobs killed"]) .. Num(fd.killCount or 0)
+        .. (ps.count > 0 and dim((L["%d pulls, avg %.1f, biggest %d"]):format(ps.count, ps.avgMobs, ps.biggest.n)) or "")
     out[#out + 1] = ico("Interface\\Icons\\INV_Misc_Coin_01") .. lab(L["Looted gold"]) .. F.FormatMoney(t.money)
     out[#out + 1] = ico("Interface\\Icons\\INV_Misc_Bag_10") .. lab(L["Items (vendor)"]) .. F.FormatMoney(t.vendor)
         .. (t.pending > 0 and dim("+" .. t.pending .. "?") or "")
@@ -444,6 +732,12 @@ function F.PanelLines(t, fd)
             .. dim(src .. (t.fallback > 0 and (", " .. (L["%d at vendor price"]):format(t.fallback)) or ""))
     else
         out[#out + 1] = ico("Interface\\Icons\\INV_Misc_Coin_02") .. "|cff777777" .. L["Items (AH): needs Auctionator, TSM or Auctioneer"] .. "|r"
+    end
+    -- consumables beallitva: tiszta haszon sor (loot ertek - elhasznalt consumables)
+    if F.ConsList and #F.ConsList() > 0 then
+        out[#out + 1] = ico("Interface\\Icons\\INV_Potion_93") .. lab(L["Net"]) .. F.FormatMoney(t.profit)
+            .. dim((L["consumables -%s"]):format(Short(t.consCost)))
+            .. (t.profitH and dim(Short(t.profitH) .. L["/h"]) or "")
     end
     return out
 end
@@ -631,6 +925,10 @@ function F.GoldBreakdown(tt, t, extra)
     Section(tt, L["Totals"])
     Row(tt, L["If vendored"], money(t.money + t.vendor))
     if src then Row(tt, L["If sold on the AH"], money(t.money + t.best, HEX.GOOD)) end
+    if (t.consCost or 0) > 0 or (F.ConsList and #F.ConsList() > 0) then
+        Row(tt, L["Consumables spent"], money(-(t.consCost or 0)))
+        Row(tt, L["Net (loot - consumables)"], money(t.profit or 0, HEX.GOOD))
+    end
     local extraNote = extra and extra(tt)
     Tip.Gap(tt)
     if extraNote then Note(tt, extraNote) end
@@ -705,10 +1003,21 @@ local function TopItemsTooltip(owner)
             tt:AddDoubleLine(("%s x%d"):format(it.link, it.n or 1), F.FormatMoney(src and it.best or it.vendor)
                 .. ((src and it.best > 0) and ("  " .. Col(C_SRC, NS.PriceSourceText(it.src, it.age))) or ""), Tip.LABEL[1], Tip.LABEL[2], Tip.LABEL[3], 1, 1, 1)
         end
-        local top = F.TopKills(fd, 3)
-        if top[1] then
+        local mobs = F.MobStats(fd)
+        if mobs[1] then
             Section(tt, L["Most killed"])
-            for _, k in ipairs(top) do Row(tt, k.name, "x" .. k.n) end
+            for i = 1, math.min(5, #mobs) do
+                local m = mobs[i]
+                Row(tt, F.MobLabel(m), (L["avg %s XP"]):format(m.avgXP and Num(m.avgXP) or "0")
+                    .. "  " .. Col(C_RATE, F.FormatMoney(m.money + m.value)))
+            end
+        end
+        local ps = F.PullStats(fd)
+        if ps.count > 0 then
+            Section(tt, L["Pulls"])
+            Row(tt, L["Pulls"], Num(ps.count) .. "  " .. Col(C_RATE, (L["avg %.1f mobs"]):format(ps.avgMobs)))
+            Row(tt, L["Biggest pull"], (L["%d mobs"]):format(ps.biggest.n))
+            if ps.xpMin then Row(tt, L["XP per minute in combat"], Num(ps.xpMin)) end
         end
         return t.net and (L["Net gold change (vendor, quests, repairs too): %s"]):format(F.FormatMoney(t.net)) or nil
     end)
@@ -747,10 +1056,13 @@ function F.DrawPanel(panel, y, w, rh)
         y = y - step
     end
     for i = #lines + 1, #rows do rows[i]:Hide() end
+    -- consumables ikonsor (Planner\FarmConsumables.lua)
+    if F.DrawCons then y = F.DrawCons(panel, y, w) end
     return y
 end
 function F.HidePanelRows()
     for _, r in ipairs(rows) do r:Hide() end
+    if F.HideCons then F.HideCons() end
     -- quest modban a 3. stat doboz nem a farm tooltipje
     local b3 = NS.panel and NS.panel.statBoxes and NS.panel.statBoxes[3]
     if b3 and b3.qfFarmTip then b3:EnableMouse(false) end
@@ -772,6 +1084,7 @@ local function RefreshPanel()
     for i, text in ipairs(F.PanelLines(t, fd)) do
         if rows[i] then rows[i].text:SetText(text) end
     end
+    if F.RefreshCons then F.RefreshCons() end
     panel.footer:SetText(F.FooterText())
 end
 
@@ -853,8 +1166,31 @@ function F.SummaryData(fd)
 
     sec(L["KILLS"])
     xrow(L["Mobs killed"], Num(fd.killCount or 0))
-    for _, k in ipairs(F.TopKills(fd, 3)) do row(k.name, "x" .. k.n, true) end
+    -- mobonkent: "Scarlet Defender x30 (51-53)  avg 1,250 XP", alatta a loot (penz, itemek, ertek)
+    for _, m in ipairs(F.MobStats(fd)) do
+        row(F.MobLabel(m), (L["avg %s XP"]):format(m.avgXP and Num(m.avgXP) or "0"), true)
+        out[#out].tip, out[#out].mob = "mob", m.name
+        row("   " .. dim(F.FormatMoney(m.money) .. " + " .. (L["%d items"]):format(m.itemN)),
+            m.value > 0 and dim(F.FormatMoney(m.value)) or "", true)
+        out[#out].tip, out[#out].mob, out[#out].minor = "mob", m.name, true
+    end
     div()
+
+    local ps = F.PullStats(fd)
+    if ps.count > 0 then
+        sec(L["PULLS"])
+        row(L["Pulls"], Num(ps.count))
+        row(L["Mobs per pull"], ("%.1f"):format(ps.avgMobs), true)
+        local b = ps.biggest
+        row(L["Biggest pull"], (L["%d mobs"]):format(b.n) .. "  " .. dim(F.FormatTime(b.d or 0) .. ", " .. Num(b.xp or 0) .. " XP"), true)
+        row(L["XP per pull"], Num(ps.avgXP), true)
+        if ps.money > 0 or ps.items > 0 then
+            row(L["Loot per pull"], F.FormatMoney(ps.money / ps.count) .. "  " .. dim((L["%.1f items"]):format(ps.items / ps.count)), true)
+        end
+        row(L["Time in combat"], F.FormatTime(ps.time))
+        row(L["XP per minute in combat"], ps.xpMin and Num(ps.xpMin) or dim("-"), true)
+        div()
+    end
 
     sec(L["LOOT"])
     local function trow(label, value, sub) row(label, value, sub); out[#out].tip = "gold" end
@@ -877,6 +1213,23 @@ function F.SummaryData(fd)
     end
     div()
 
+    -- CONSUMABLES: amit a session alatt elhasznaltal (darab x egysegar), es a tiszta haszon
+    local cons = t.cons or { list = {} }
+    if #cons.list > 0 then
+        sec(L["CONSUMABLES"])
+        for _, c in ipairs(cons.list) do
+            row(c.link .. " x" .. c.used, c.used > 0 and (F.FormatMoney(c.cost) .. (c.src == "vendor" and ("  " .. dim(L["vendor"])) or "")) or dim("-"), true)
+            out[#out].tip, out[#out].link = "item", c.link
+        end
+        trow(L["Consumables spent"], F.FormatMoney(t.consCost))
+        div()
+    end
+    sec(L["NET"])
+    trow(src and L["Loot value (AH)"] or L["Loot value (vendor)"], F.FormatMoney(t.loot))
+    trow(L["Consumables spent"], F.FormatMoney(-t.consCost))
+    trow(L["Net profit"], ("|cff%s%s|r"):format(t.profit >= 0 and HEX.GOOD or "ff4444", F.FormatMoney(t.profit)))
+    div()
+
     -- PER HOUR: mindig ugyanazok a sorok (mint a chat masodik sora), hogy a sessionok osszevethetok
     sec(L["PER HOUR"])
     local none = dim(short and L["- (under 1 min)"] or "-")
@@ -887,6 +1240,7 @@ function F.SummaryData(fd)
     trow(L["Looted gold"], rmoney(t.money))
     trow(L["Items (vendor)"], rmoney(t.vendor))
     trow(L["Items (AH)"], src and rmoney(t.best) or dim("-"))
+    trow(L["Net profit"], rmoney(t.profit))
     out.totals = t
     return out
 end
@@ -925,13 +1279,43 @@ function F.ChatLine(fd)
     return a .. (b ~= "" and (" | " .. b) or "")
 end
 
+-- Tovabbi chat sorok (rovid): pullok, consumables + tiszta haszon, a 3 legtobbet olt mob
+function F.ChatExtraLines(fd)
+    fd = fd or DB()
+    local t = fd and F.Totals(fd)
+    if not t then return {} end
+    local out = {}
+    local ps = F.PullStats(fd)
+    if ps.count > 0 then
+        out[#out + 1] = (L["Pulls: %d, avg %.1f mobs, biggest %d, %s XP per pull, %s XP/min in combat"]):format(
+            ps.count, ps.avgMobs, ps.biggest.n, Num(ps.avgXP), ps.xpMin and Num(ps.xpMin) or "-")
+    end
+    local parts = {}
+    for _, c in ipairs(t.cons.list) do
+        if c.used > 0 then parts[#parts + 1] = c.used .. "x " .. c.link end
+    end
+    -- tiszta haszon: csak ha van consumable (kulonben ugyanaz, mint a loot az elso sorban)
+    if #t.cons.list > 0 or t.consCost > 0 then
+        out[#out + 1] = (L["Net: %s (loot %s - consumables %s%s), %s per hour"]):format(F.FormatMoney(t.profit),
+            F.FormatMoney(t.loot), F.FormatMoney(t.consCost), #parts > 0 and (": " .. table.concat(parts, ", ")) or "",
+            t.profitH and F.FormatMoney(t.profitH) or "-")
+    end
+    for i, m in ipairs(F.MobStats(fd)) do
+        if i > 3 then break end
+        out[#out + 1] = "  " .. F.MobLabel(m) .. ": " .. F.MobLine(m)
+    end
+    return out
+end
+
 local function PrintSummary(fd)
     local a, b = F.ChatLines(fd)
     NS.Print(a)
     NS.Print(b)
+    for _, l in ipairs(F.ChatExtraLines(fd)) do NS.Print(l) end
 end
 
-local SUM_W, ROW_H = 300, 15
+local SUM_W, ROW_H = 340, 15
+local SUM_VIEW = 430 -- ennel hosszabb tartalom gorgetheto (fix magassagu ablak)
 local sum
 local function SummaryFrame()
     if sum then return sum end
@@ -939,6 +1323,20 @@ local function SummaryFrame()
     sum:SetPoint("TOP", UIParent, "TOP", 0, -160)
     S.Draggable(sum, "farmSumPos")
     sum.items = {} -- ujrahasznalt elemek: { kind, a, b }
+    -- tartalom: gorgetheto terulet (sok mob / consumable eseten)
+    sum.scroll = CreateFrame("ScrollFrame", nil, sum)
+    sum.scroll:SetPoint("TOPLEFT", sum, "TOPLEFT", 0, -26)
+    sum.scroll:SetPoint("BOTTOMRIGHT", sum, "BOTTOMRIGHT", -8, 52)
+    sum.child = CreateFrame("Frame", nil, sum.scroll)
+    sum.child:SetSize(SUM_W - 8, 10)
+    sum.scroll:SetScrollChild(sum.child)
+    sum.scroll:EnableMouseWheel(true)
+    sum.bar = NS.AttachScrollBar and NS.AttachScrollBar(sum.scroll)
+    sum.scroll:SetScript("OnMouseWheel", function(self, d)
+        local maxS = math.max(0, sum.child:GetHeight() - self:GetHeight())
+        self:SetVerticalScroll(math.max(0, math.min(maxS, self:GetVerticalScroll() - d * ROW_H * 3)))
+        if sum.bar then sum.bar.Update() end
+    end)
     sum.footLine = S.Divider(sum)
     sum.footLine:SetPoint("BOTTOMLEFT", 12, 44)
     sum.footLine:SetPoint("BOTTOMRIGHT", -12, 44)
@@ -979,8 +1377,40 @@ function F.ItemRowClick(link)
     end
 end
 
+-- Egy mob reszletei (osszegzo mob sorai, hover): kill, szint, XP, penz, itemek ertekkel
+function F.MobTooltip(owner, name, fd, anchor)
+    fd = fd or DB()
+    local m
+    for _, x in ipairs(F.MobStats(fd)) do if x.name == name then m = x break end end
+    if not m then return end
+    local tt = NS.TT.Begin(owner, anchor or "ANCHOR_RIGHT", name, (L["%d kills"]):format(m.n))
+    Section(tt, L["Kills"], true)
+    Row(tt, L["Killed"], Num(m.n))
+    local lv = F.LevelText(m.minL, m.maxL)
+    Row(tt, L["Level"], lv or Col(C_RATE, L["not seen"]))
+    Row(tt, L["XP"], Num(m.xp))
+    Row(tt, L["XP per kill"], m.avgXP and Num(m.avgXP) or "-", true)
+    Section(tt, L["Loot"])
+    Row(tt, L["Raw gold looted"], F.FormatMoney(m.money) .. (m.n > 0 and ("  " .. Col(C_RATE, F.FormatMoney(m.money / m.n) .. L["/kill"])) or ""))
+    Row(tt, L["Items"], Num(m.itemN) .. (m.value > 0 and ("  " .. F.FormatMoney(m.value)) or ""))
+    local list = {}
+    for id, n in pairs(m.items or {}) do
+        local rec = fd.items and fd.items[id]
+        list[#list + 1] = { id = id, n = n, link = rec and (rec.link or rec.name) or ("item:" .. id) }
+    end
+    table.sort(list, function(a, b) if a.n ~= b.n then return a.n > b.n end return a.id < b.id end)
+    for i = 1, math.min(8, #list) do
+        tt:AddDoubleLine("   " .. list[i].link, "x" .. list[i].n, Tip.LABEL[1], Tip.LABEL[2], Tip.LABEL[3], 1, 1, 1)
+    end
+    Row(tt, L["Total value"], Col(HEX.GOOD, F.FormatMoney(m.money + m.value)))
+    Tip.Gap(tt)
+    Note(tt, L["Loot goes to the mob whose corpse it came from (loot window); if that is not known, to the last mob killed."])
+    NS.TT.Finish(tt)
+end
+
 local function SumItem(i, kind)
     local it = sum.items[i]
+    local parent = sum.child
     if it and it.kind ~= kind then
         if it.a then it.a:Hide() end
         if it.b then it.b:Hide() end
@@ -990,23 +1420,24 @@ local function SumItem(i, kind)
     if not it then
         it = { kind = kind }
         if kind == "sec" then
-            it.a = S.Section(sum)
+            it.a = S.Section(parent)
         elseif kind == "div" then
-            it.a = S.Divider(sum)
+            it.a = S.Divider(parent)
         else
-            it.a = sum:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+            it.a = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
             it.a:SetJustifyH("LEFT")
             it.a:SetWordWrap(false)
-            it.b = sum:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+            it.b = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
             it.b:SetJustifyH("RIGHT")
             it.b:SetWordWrap(false)
             -- hover terulet (LOOT sorok): arany bontas tooltip
-            it.hit = CreateFrame("Button", nil, sum)
+            it.hit = CreateFrame("Button", nil, parent)
             S.RowHighlight(it.hit)
             it.hit:SetScript("OnEnter", function(self)
                 local t = sum.totals
                 if not t then return end
                 if self.tipKind == "xp" then XPTooltip(self, t, "ANCHOR_RIGHT") return end
+                if self.tipKind == "mob" then F.MobTooltip(self, self.mob, sum.fd) return end
                 if self.tipKind == "item" and self.link then
                     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
                     local ok = pcall(GameTooltip.SetHyperlink, GameTooltip, self.link)
@@ -1030,36 +1461,39 @@ end
 function F.ShowSummary(fd)
     local f = SummaryFrame()
     S.RestorePos(f, "farmSumPos")
-    local y = -26
+    local c = f.child
+    local y = -2
     local data = F.SummaryData(fd)
     f.totals = data.totals -- a LOOT sorok tooltipje ebbol bont
+    f.fd = fd or DB()
+    local W = SUM_W - 8
     for i, e in ipairs(data) do
         local kind = e.sec and "sec" or (e.div and "div" or "row")
         local it = SumItem(i, kind)
         it.a:ClearAllPoints()
         if kind == "sec" then
             it.a:SetText(e.sec)
-            it.a:SetPoint("TOPLEFT", f, "TOPLEFT", 14, y)
+            it.a:SetPoint("TOPLEFT", c, "TOPLEFT", 14, y)
             y = y - 15
         elseif kind == "div" then
             y = y - 4
-            it.a:SetPoint("TOPLEFT", f, "TOPLEFT", 12, y)
-            it.a:SetPoint("TOPRIGHT", f, "TOPRIGHT", -12, y)
+            it.a:SetPoint("TOPLEFT", c, "TOPLEFT", 12, y)
+            it.a:SetPoint("TOPRIGHT", c, "TOPRIGHT", -12, y)
             y = y - 7
         else
             it.a:SetText(e.label)
             it.a:SetTextColor(e.sub and 0.75 or 1, e.sub and 0.75 or 1, e.sub and 0.75 or 1)
-            it.a:SetPoint("TOPLEFT", f, "TOPLEFT", e.sub and 24 or 14, y)
-            it.a:SetWidth(SUM_W * 0.55 - (e.sub and 10 or 0))
+            it.a:SetPoint("TOPLEFT", c, "TOPLEFT", e.sub and 24 or 14, y)
+            it.a:SetWidth(W * 0.58 - (e.sub and 10 or 0))
             it.b:ClearAllPoints()
             it.b:SetText(e.value)
-            it.b:SetPoint("TOPRIGHT", f, "TOPRIGHT", -14, y)
-            it.b:SetWidth(SUM_W * 0.42)
+            it.b:SetPoint("TOPRIGHT", c, "TOPRIGHT", -14, y)
+            it.b:SetWidth(W * 0.40)
             it.b:Show()
             it.hit:ClearAllPoints()
-            it.hit:SetPoint("TOPLEFT", f, "TOPLEFT", 10, y + 1)
-            it.hit:SetSize(SUM_W - 20, ROW_H)
-            it.hit.tipKind, it.hit.link = e.tip, e.link
+            it.hit:SetPoint("TOPLEFT", c, "TOPLEFT", 10, y + 1)
+            it.hit:SetSize(W - 20, ROW_H)
+            it.hit.tipKind, it.hit.link, it.hit.mob = e.tip, e.link, e.mob
             it.hit:SetShown(e.tip and true or false)
             y = y - ROW_H
         end
@@ -1071,8 +1505,12 @@ function F.ShowSummary(fd)
         if it.b then it.b:Hide() end
         if it.hit then it.hit:Hide() end
     end
-    f:SetHeight(-y + 8 + 44)
+    local contentH = -y + 6
+    c:SetHeight(contentH)
+    f.scroll:SetVerticalScroll(0)
+    f:SetHeight(26 + math.min(contentH, SUM_VIEW) + 52)
     f:Show()
+    if f.bar then f.bar.Update() end
 end
 F.SummaryFrame = function() return sum end
 
@@ -1107,9 +1545,12 @@ end
 function F.Start()
     local c = NS.CharDB()
     local fd = { running = true, view = true, elapsed = 0, xp = 0, money = 0, items = {}, kills = {}, killCount = 0,
-        moneyStart = GetMoney() or 0, started = time and time() or 0, startLevel = UnitLevel("player") or 1 }
+        moneyStart = GetMoney() or 0, started = time and time() or 0, startLevel = UnitLevel("player") or 1,
+        mobs = {}, pullList = {}, cons = {} }
     BaselineXP(fd)
     rawset(c, "farm", fd)
+    if F.InCombat() then F.CombatStart(GetTime()) end
+    if F.ConsBaseline then F.ConsBaseline(fd) end
     NS.Debug("farm", "session started (level %d, money %d)", fd.startLevel, fd.moneyStart)
     F.ResetSamples()
     lastTick = GetTime()
@@ -1123,6 +1564,7 @@ end
 function F.Stop()
     local fd = DB()
     if not (fd and fd.running) then NS.Print(L["No farm session is running."]) return end
+    F.CombatEnd(fd)
     Accumulate()
     NS.Debug("farm", "session stopped: %s", NS.DebugPlain(F.ChatLine(fd)))
     PrintSummary(fd)
@@ -1215,11 +1657,20 @@ ev:RegisterEvent("CHAT_MSG_LOOT")
 ev:RegisterEvent("CHAT_MSG_COMBAT_XP_GAIN")
 ev:RegisterEvent("GET_ITEM_INFO_RECEIVED")
 ev:RegisterEvent("PLAYER_LOGOUT")
+-- mobonkent / pullonkent: harc eleje / vege, loot ablak, a mobok szintje (celpont, mouseover, nameplate)
+ev:RegisterEvent("PLAYER_REGEN_DISABLED")
+ev:RegisterEvent("PLAYER_REGEN_ENABLED")
+ev:RegisterEvent("LOOT_OPENED")
+ev:RegisterEvent("PLAYER_TARGET_CHANGED")
+ev:RegisterEvent("UPDATE_MOUSEOVER_UNIT")
+pcall(ev.RegisterEvent, ev, "NAME_PLATE_UNIT_ADDED")
 ev:SetScript("OnEvent", function(_, event, a1)
     if event == "PLAYER_LOGIN" then
         local fd = DB()
         -- belepeskor / reload utan: az XP alapvonal ujra (offline nem jon XP), az ido innen megy tovabb
         if fd and fd.running then BaselineXP(fd) end
+        -- reload harcon kivul: a nyitott pull lezarul
+        if fd and fd.pullOpen and not F.InCombat() then F.CombatEnd(fd) end
         F.OnLogin()
         EnsureTicker()
         UpdateButton()
@@ -1243,6 +1694,19 @@ ev:SetScript("OnEvent", function(_, event, a1)
         F.OnItemInfo(a1)
     elseif event == "PLAYER_LOGOUT" then
         F.OnLogout()
+    elseif event == "PLAYER_REGEN_DISABLED" then
+        F.CombatStart(GetTime())
+    elseif event == "PLAYER_REGEN_ENABLED" then
+        F.CombatEnd(nil, GetTime())
+        RefreshPanel()
+    elseif event == "LOOT_OPENED" then
+        F.OnLootOpened()
+    elseif event == "PLAYER_TARGET_CHANGED" then
+        F.SeeUnit("target")
+    elseif event == "UPDATE_MOUSEOVER_UNIT" then
+        F.SeeUnit("mouseover")
+    elseif event == "NAME_PLATE_UNIT_ADDED" then
+        if type(a1) == "string" and not NS.IsSecret(a1) then F.SeeUnit(a1) end
     end
 end)
 

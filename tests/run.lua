@@ -2037,7 +2037,7 @@ test("farm session: totals, pause, summary", function()
     local sf = F.SummaryFrame()
     check(sf and sf:IsShown(), "summary window shown")
     local sum = table.concat(F.SummaryLines(fd), "\n")
-    for _, want in ipairs({ "TIME AND XP", "KILLS", "LOOT", "Duration", "Mobs killed", "Mangy Wolf: x2", "XP gained",
+    for _, want in ipairs({ "TIME AND XP", "KILLS", "LOOT", "Duration", "Mobs killed", "Mangy Wolf x2: avg 45 XP", "XP gained",
         "Levels gained", "Raw gold looted", "Items looted", "Items at vendor price", "Items at AH price",
         "2 at vendor price (no AH price)", "PER HOUR", "Looted gold", "Items (vendor)", "Items (AH)" }) do
         check(contains(sum, want), "summary: " .. want)
@@ -2226,8 +2226,8 @@ test("farm session: live counters, rested XP, summary groups", function()
         if e.sec then secs[#secs + 1] = e.sec end
         if e.div then divs = divs + 1 end
     end
-    eq(table.concat(secs, ","), "TIME AND XP,KILLS,LOOT,PER HOUR", "summary groups")
-    eq(divs, 3, "dividers between the groups")
+    eq(table.concat(secs, ","), "TIME AND XP,KILLS,PULLS,LOOT,NET,PER HOUR", "summary groups")
+    eq(divs, 5, "dividers between the groups")
     local sum = table.concat(F.SummaryLines(fd), "\n")
     check(contains(sum, "of it rested bonus: 250"), "summary: rested part")
     check(contains(sum, "Rested XP left: 2,875"), "summary: rested pool left")
@@ -2235,6 +2235,208 @@ test("farm session: live counters, rested XP, summary groups", function()
     check(sf and sf:IsShown() and sf.newBtn and sf.closeBtn and sf.footLine, "summary window with styled buttons")
     sf.closeBtn:Click()
     W.player.rested, W.player.xp, W.player.xpMax = nil, 0, 1000
+end)
+
+-- Farm session per mob and per pull (prot paladin AoE pulls), loot tied to the corpse it came from
+-- (loot window source GUIDs, else the last mob killed), consumables (bag count drop = use, AH price,
+-- net profit), and the richer summary (window, chat).
+test("farm session: per mob, pulls, loot attribution, consumables, net", function()
+    local F = NS.Farm
+    local function item(id, name) return "|cffffffff|Hitem:" .. id .. "::::::::36:::::::|h[" .. name .. "]|h|r" end
+    F.ResetMobCache()
+    W.itemInfo = { [2589] = { "Linen Cloth", 13 }, [4306] = { "Silk Cloth", 150 }, [13452] = { "Elixir of the Mongoose", 0 },
+        [3928] = { "Superior Healing Potion", 250 } }
+    W.items = { [13452] = 5, [3928] = 10 }
+    W.player.xp, W.player.xpMax = 0, 100000
+    W.player.auras = {}
+    local c = NS.CharDB()
+    rawset(c, "farmCons", nil)
+    check(F.ConsAdd(13452), "add the elixir")
+    check(F.ConsAdd(3928), "add the potion")
+    eq(F.ConsAdd(13452), false, "no duplicates")
+    eq(#F.ConsList(), 2, "two consumables, saved per character")
+    eq(rawget(c, "farmCons")[1], 13452, "in the character DB")
+    QuestFocusDB.buffLearn = QuestFocusDB.buffLearn or {}
+    QuestFocusDB.buffLearnId = QuestFocusDB.buffLearnId or {}
+    QuestFocusDB.buffLearn[13452], QuestFocusDB.buffLearnId[13452] = "Elixir of the Mongoose", 17538
+
+    MerchantFrame:Hide()
+    local before = #W.chat
+    SlashCmdList.QUESTFOCUS("farm start")
+    local warned = false
+    for i = before + 1, #W.chat do
+        if contains(W.chat[i], "Farm consumables not active") and contains(W.chat[i], "Elixir of the Mongoose") then warned = true end
+    end
+    check(warned, "start: says the elixir's buff is not on")
+    local strip, b1, b2 = F.consStrip, rawget(_G, "AdventurersKitFarmConsBtn1"), rawget(_G, "AdventurersKitFarmConsBtn2")
+    check(strip and strip:IsShown(), "consumables row shown in the farm view")
+    if not check(b1 and b2, "an icon per consumable") then return end
+    eq(b1:GetAttribute("type1"), "macro", "left click: secure use")
+    eq(b1:GetAttribute("macrotext1"), "/use item:13452", "uses the item")
+    eq(b1.state, "missing", "elixir buff missing")
+    eq(b2.state, "unknown", "the potion's buff is not known")
+    eq(#F.PanelLines(F.Totals(), rawget(c, "farm")), 7, "a Net row with consumables")
+
+    -- the elixir is used: one less in the bags, the buff is on
+    W.items[13452] = 4
+    W.player.auras = { { name = "Elixir of the Mongoose", spellId = 17538, expires = W.time + 3600, duration = 3600 } }
+    W.Fire("BAG_UPDATE_DELAYED")
+    W.Fire("UNIT_AURA", "player")
+    eq(b1.state, "active", "elixir active")
+    check(contains(b1.time:GetText(), "1h"), "time left under the icon")
+    -- two potions; a sale at the vendor is not use
+    W.items[3928] = 8
+    W.Fire("BAG_UPDATE_DELAYED")
+    MerchantFrame:Show()
+    W.items[3928] = 7
+    W.Fire("BAG_UPDATE_DELAYED")
+    MerchantFrame:Hide()
+    local fd = rawget(c, "farm")
+    eq(fd.cons[13452].used, 1, "elixir: 1 used")
+    eq(fd.cons[3928].used, 2, "potions: 2 used (the sold one not)")
+
+    -- a pull of 3 Scarlet Defenders (levels from the nameplates), then their loot
+    W.units.nameplate1 = { name = "Scarlet Defender", hostile = true, level = 51, guid = "Creature-0-1-2-3-1234-0001" }
+    W.units.nameplate2 = { name = "Scarlet Defender", hostile = true, level = 53, guid = "Creature-0-1-2-3-1234-0002" }
+    W.Fire("NAME_PLATE_UNIT_ADDED", "nameplate1")
+    W.Fire("NAME_PLATE_UNIT_ADDED", "nameplate2")
+    W.Fire("PLAYER_REGEN_DISABLED")
+    W.inCombat = true
+    W.Advance(20, 5)
+    for _ = 1, 3 do W.Fire("CHAT_MSG_COMBAT_XP_GAIN", "Scarlet Defender dies, you gain 1200 experience.") end
+    W.inCombat = false
+    W.Fire("PLAYER_REGEN_ENABLED")
+    W.loot = {
+        { name = "Coins", sources = { { "Creature-0-1-2-3-1234-0001", 5000 }, { "Creature-0-1-2-3-1234-0003", 3000 } } },
+        { name = "Silk Cloth", link = item(4306, "Silk Cloth"), sources = { { "Creature-0-1-2-3-1234-0002", 2 } } },
+    }
+    W.Fire("LOOT_OPENED")
+    W.Fire("CHAT_MSG_MONEY", "You loot 80 Silver")
+    W.Fire("CHAT_MSG_LOOT", "You receive loot: " .. item(4306, "Silk Cloth") .. "x2.")
+    -- later a Scarlet Sentry alone (no nameplate seen, out of combat), loot from an unknown corpse
+    W.Advance(30, 5)
+    W.Fire("CHAT_MSG_COMBAT_XP_GAIN", "Scarlet Sentry dies, you gain 1000 experience.")
+    W.loot = { { name = "Linen Cloth", link = item(2589, "Linen Cloth"), sources = { "Creature-0-1-2-3-9999-0001" } } }
+    W.Fire("LOOT_OPENED")
+    W.Fire("CHAT_MSG_LOOT", "You receive loot: " .. item(2589, "Linen Cloth") .. ".")
+    -- a chest (game object): not a mob's loot
+    W.loot = { { name = "Linen Cloth", link = item(2589, "Linen Cloth"), sources = { "GameObject-0-1-2-3-5555-0001" } } }
+    W.Fire("LOOT_OPENED")
+    W.Fire("CHAT_MSG_LOOT", "You receive loot: " .. item(2589, "Linen Cloth") .. ".")
+
+    local mobs = F.MobStats(fd)
+    eq(#mobs, 2, "two mob types")
+    local d, s = mobs[1], mobs[2]
+    eq(d.name, "Scarlet Defender", "most killed first")
+    eq(d.n, 3, "defenders killed")
+    eq(d.minL, 51, "lowest level seen") eq(d.maxL, 53, "highest level seen")
+    eq(d.xp, 3600, "defender XP") eq(d.avgXP, 1200, "average XP per kill")
+    eq(d.money, 8000, "money from both defender corpses")
+    eq(d.itemN, 2, "silk from a defender corpse")
+    eq(s.name, "Scarlet Sentry", "second mob")
+    eq(s.minL, nil, "no level seen for the sentry")
+    eq(s.itemN, 1, "loot of an unknown corpse: the last mob killed; a chest: no mob")
+    eq(F.MobLabel(d), "Scarlet Defender x3 (51-53)", "mob label")
+    eq(F.MobLine(d, true), "avg 1,200 XP | 80s | 2 items (3s)", "mob line (plain)")
+
+    local ps = F.PullStats(fd)
+    eq(ps.count, 2, "two pulls")
+    eq(ps.biggest.n, 3, "biggest pull")
+    eq(ps.avgMobs, 2, "mobs per pull")
+    eq(ps.avgXP, 2300, "XP per pull")
+    eq(ps.money, 8000, "loot money per pull")
+    check(ps.time >= 19 and ps.time <= 21, "time in combat ~20 s, got " .. tostring(ps.time))
+    check(ps.xpMin and math.abs(ps.xpMin - 4600 / (ps.time / 60)) < 1, "XP per minute in combat")
+    check(contains(table.concat(F.PanelLines(F.Totals(), fd), "\n"), "2 pulls, avg 2.0, biggest 3"), "pulls on the kill row")
+
+    -- consumables cost: AH price (Auctionator) for the elixir, vendor price for the potion
+    rawset(_G, "Auctionator", { API = { v1 = { GetAuctionPriceByItemID = function(_, id) return ({ [13452] = 3000 })[id] end } } })
+    if NS.ItemPriceFlush then NS.ItemPriceFlush() end
+    local t = F.Totals(fd)
+    eq(t.consCost, 1 * 3000 + 2 * 250, "consumables spent")
+    eq(t.cons.list[2].src, "vendor", "no AH price: vendor price")
+    eq(t.profit, t.loot - t.consCost, "net = loot value - consumables")
+    eq(t.loot, 8000 + t.best, "loot value with an auction addon: AH price")
+
+    -- reload: everything is in the saved session table
+    W.Fire("PLAYER_LOGOUT")
+    W.Fire("PLAYER_LOGIN")
+    eq(F.MobStats(rawget(c, "farm"))[1].n, 3, "per mob data survives a reload")
+    eq(#rawget(c, "farm").pullList, 2, "pulls survive a reload")
+
+    -- stop: summary window and chat
+    before = #W.chat
+    SlashCmdList.QUESTFOCUS("farm stop")
+    local sum = table.concat(F.SummaryLines(fd), "\n")
+    for _, want in ipairs({ "Scarlet Defender x3 (51-53): avg 1,200 XP", "Scarlet Sentry x1: avg 1,000 XP", "PULLS",
+        "Pulls: 2", "Biggest pull: 3 mobs", "XP per pull: 2,300", "Time in combat", "XP per minute in combat",
+        "CONSUMABLES", "Elixir of the Mongoose]|h|r x1", "Superior Healing Potion]|h|r x2", "Consumables spent", "NET",
+        "Loot value (AH)", "Net profit" }) do
+        check(contains(sum, want), "summary: " .. want)
+    end
+    local secs = {}
+    for _, e in ipairs(F.SummaryData(fd)) do if e.sec then secs[#secs + 1] = e.sec end end
+    eq(table.concat(secs, ","), "TIME AND XP,KILLS,PULLS,LOOT,CONSUMABLES,NET,PER HOUR", "summary groups")
+    local chat = table.concat(W.chat, "\n", before + 1)
+    check(contains(chat, "Pulls: 2, avg 2.0 mobs, biggest 3"), "chat: pulls")
+    check(contains(chat, "Net: ") and contains(chat, "1x |cffffffff|Hitem:13452"), "chat: net and consumables used")
+    check(contains(chat, "Scarlet Defender x3 (51-53): avg 1,200 XP"), "chat: per mob line")
+    local sf = F.SummaryFrame()
+    check(sf.scroll and sf.child, "summary content scrolls")
+    local mhit
+    for _, it in ipairs(sf.items) do if it.hit and it.hit:IsShown() and it.hit.tipKind == "mob" then mhit = it.hit break end end
+    if check(mhit, "mob rows are hoverable") then
+        W.FireScript(mhit, "OnEnter")
+        local tip = table.concat(GameTooltip.__lines or {}, "\n")
+        check(contains(tip, "51-53") and contains(tip, "XP per kill") and contains(tip, "[Silk Cloth]"), "mob tooltip: level, XP, items")
+        GameTooltip:Hide()
+    end
+    sf.closeBtn:Click()
+
+    -- right click on an icon (out of combat) removes it
+    SlashCmdList.QUESTFOCUS("farm start")
+    b1 = rawget(_G, "AdventurersKitFarmConsBtn1")
+    W.FireScript(b1, "PostClick", "RightButton")
+    eq(#F.ConsList(), 1, "right click removed one")
+    SlashCmdList.QUESTFOCUS("farm stop")
+    F.SummaryFrame():Hide()
+
+    rawset(_G, "Auctionator", nil)
+    rawset(c, "farmCons", nil)
+    QuestFocusDB.buffLearn[13452], QuestFocusDB.buffLearnId[13452] = nil, nil
+    W.units.nameplate1, W.units.nameplate2 = nil, nil
+    W.loot, W.items, W.itemInfo, W.player.auras = {}, nil, nil, {}
+    W.player.xp, W.player.xpMax = 0, 1000
+    F.ResetMobCache()
+end)
+
+-- Consumable buff learning without the Buffs data: the new long buff that came on right after the use
+test("farm session: consumable buff learned on first use", function()
+    local F = NS.Farm
+    local c = NS.CharDB()
+    rawset(c, "farmCons", nil)
+    W.items = { [9999] = 3 }
+    W.player.auras = {}
+    QuestFocusDB.buffLearn = QuestFocusDB.buffLearn or {}
+    QuestFocusDB.buffLearnId = QuestFocusDB.buffLearnId or {}
+    QuestFocusDB.buffLearn[9999], QuestFocusDB.buffLearnId[9999] = nil, nil
+    F.ConsAdd(9999)
+    SlashCmdList.QUESTFOCUS("farm start")
+    eq(F.ConsState(9999), "unknown", "not known before the first use")
+    W.items[9999] = 2
+    W.player.auras = { { name = "Blessing of Might", spellId = 19740, expires = W.time + 300 - 100, duration = 300 },
+        { name = "Well Fed", spellId = 24799, expires = W.time + 900, duration = 900 } }
+    W.Fire("BAG_UPDATE_DELAYED")
+    W.Fire("UNIT_AURA", "player")
+    eq(QuestFocusDB.buffLearn[9999], "Well Fed", "learned the new long buff")
+    eq(QuestFocusDB.buffLearnId[9999], 24799, "with its spell ID")
+    eq(F.ConsState(9999), "active", "active now")
+    eq(rawget(c, "farm").cons[9999].used, 1, "counted as used")
+    SlashCmdList.QUESTFOCUS("farm stop")
+    F.SummaryFrame():Hide()
+    rawset(c, "farmCons", nil)
+    QuestFocusDB.buffLearn[9999], QuestFocusDB.buffLearnId[9999] = nil, nil
+    W.items, W.player.auras = nil, {}
 end)
 
 -- Pause button in the farm view's title row (same as /ak farm pause | resume): Pause <-> Resume, the

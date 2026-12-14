@@ -428,7 +428,7 @@ def("UnitAffectingCombat", function(u) local x = unit(u); return x and x.combat 
 def("UnitIsPlayer", function(u) return u == "player" end)
 def("UnitHealth", function() return 100 end)
 def("UnitHealthMax", function() return 100 end)
-def("UnitLevel", function(u) if u == "player" then return W.player.level end return 10 end)
+def("UnitLevel", function(u) if u == "player" then return W.player.level end local x = unit(u); return x and x.level or 10 end)
 def("UnitXP", function(u) return u == "player" and (W.player.xp or 0) or 0 end)
 def("UnitXPMax", function(u) return u == "player" and (W.player.xpMax or 1000) or 0 end)
 def("GetXPExhaustion", function() return W.player.rested end) -- rested pool (nil = none)
@@ -539,7 +539,9 @@ def("GetLootSourceInfo", function(i)
     local e = W.loot[i]
     if not e then return end
     local out = {}
-    for _, g in ipairs(e.sources or {}) do out[#out + 1] = g; out[#out + 1] = 1 end
+    for _, g in ipairs(e.sources or {}) do -- a forras: guid, vagy { guid, mennyiseg } (penznel rez)
+        if type(g) == "table" then out[#out + 1] = g[1]; out[#out + 1] = g[2] else out[#out + 1] = g; out[#out + 1] = 1 end
+    end
     return unpack(out)
 end)
 
