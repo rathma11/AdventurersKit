@@ -1314,8 +1314,20 @@ local function PrintSummary(fd)
     for _, l in ipairs(F.ChatExtraLines(fd)) do NS.Print(l) end
 end
 
-local SUM_W, ROW_H = 340, 15
+local SUM_W, ROW_H = 400, 15
 local SUM_VIEW = 430 -- ennel hosszabb tartalom gorgetheto (fix magassagu ablak)
+-- atmeretezes (jobb also fogantyu): mentve QuestFocusDB.farmSumSize = { w, h }
+local SUM_MIN_W, SUM_MAX_W, SUM_MIN_H, SUM_MAX_H = 320, 760, 200, 900
+local SUM_CHROME = 26 + 52 -- cim + lablec (gombok)
+local function SumSize()
+    local s = QuestFocusDB and QuestFocusDB.farmSumSize
+    local w = s and tonumber(s.w) or SUM_W
+    local h = s and tonumber(s.h)
+    w = math.max(SUM_MIN_W, math.min(SUM_MAX_W, w))
+    if h then h = math.max(SUM_MIN_H, math.min(SUM_MAX_H, h)) end
+    return w, h
+end
+F.SumSize = SumSize
 local sum
 local function SummaryFrame()
     if sum then return sum end
@@ -1354,6 +1366,51 @@ local function SummaryFrame()
     sum.closeBtn = Btn(L["Close"], L["Closes this window (Esc works too)."], function() sum:Hide() end)
     sum.newBtn:SetPoint("BOTTOMRIGHT", sum, "BOTTOM", -4, 12)
     sum.closeBtn:SetPoint("BOTTOMLEFT", sum, "BOTTOM", 4, 12)
+    -- atmeretezo fogantyu (DESIGN.md: S.ResizeGrip); huzas kozben a sorok elo ujrarendezese
+    sum:SetResizable(true)
+    if sum.SetResizeBounds then
+        sum:SetResizeBounds(SUM_MIN_W, SUM_MIN_H, SUM_MAX_W, SUM_MAX_H)
+    elseif sum.SetMinResize then
+        sum:SetMinResize(SUM_MIN_W, SUM_MIN_H)
+        sum:SetMaxResize(SUM_MAX_W, SUM_MAX_H)
+    end
+    local grip = S.ResizeGrip(sum)
+    grip:SetFrameLevel(sum:GetFrameLevel() + 20) -- a gorgetett tartalom folott
+    grip:RegisterForClicks("RightButtonUp")
+    grip:SetScript("OnMouseDown", function(_, btn)
+        if btn ~= "LeftButton" then return end
+        sum.sizing = true
+        sum:StartSizing("BOTTOMRIGHT")
+    end)
+    grip:SetScript("OnMouseUp", function()
+        if not sum.sizing then return end
+        sum:StopMovingOrSizing()
+        sum.sizing = nil
+        local w = math.floor(math.max(SUM_MIN_W, math.min(SUM_MAX_W, sum:GetWidth() or SUM_W)) + 0.5)
+        local h = math.floor(math.max(SUM_MIN_H, math.min(SUM_MAX_H, sum:GetHeight() or SUM_MIN_H)) + 0.5)
+        QuestFocusDB.farmSumSize = { w = w, h = h }
+        -- a bal felso sarok is mentve (a StartSizing atirhatta a horgonyt)
+        local l, t = sum:GetLeft(), sum:GetTop()
+        if l and t then
+            QuestFocusDB.farmSumPos = { l = math.floor(l + 0.5), t = math.floor(t + 0.5) }
+            sum:ClearAllPoints()
+            sum:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", l, t)
+        end
+        sum:SetSize(w, h)
+        F.LayoutSummary()
+    end)
+    grip:SetScript("OnClick", function(_, btn)
+        if btn ~= "RightButton" then return end
+        QuestFocusDB.farmSumSize = nil
+        if sum.fd then F.ShowSummary(sum.fd) end
+    end)
+    grip:SetScript("OnEnter", function(self)
+        NS.Style.Tip.Simple(self, "ANCHOR_RIGHT", L["Drag to resize"], nil, L["Right click: reset size"])
+    end)
+    sum.grip = grip
+    sum:HookScript("OnSizeChanged", function(self)
+        if self.sizing then F.LayoutSummary() end
+    end)
     if UISpecialFrames then table.insert(UISpecialFrames, "AdventurersKitFarmSummary") end
     return sum
 end
@@ -1458,15 +1515,16 @@ local function SumItem(i, kind)
     return it
 end
 
-function F.ShowSummary(fd)
-    local f = SummaryFrame()
-    S.RestorePos(f, "farmSumPos")
+-- A sorok elhelyezese az ablak aktualis szelessegere (megjeleneskor es atmeretezes kozben).
+-- Visszaadja a tartalom magassagat.
+function F.LayoutSummary()
+    local f = sum
+    local data = f and f.data
+    if not data then return 0 end
     local c = f.child
     local y = -2
-    local data = F.SummaryData(fd)
-    f.totals = data.totals -- a LOOT sorok tooltipje ebbol bont
-    f.fd = fd or DB()
-    local W = SUM_W - 8
+    local W = math.max(SUM_MIN_W, f:GetWidth() or SUM_W) - 8
+    c:SetWidth(W)
     for i, e in ipairs(data) do
         local kind = e.sec and "sec" or (e.div and "div" or "row")
         local it = SumItem(i, kind)
@@ -1507,8 +1565,27 @@ function F.ShowSummary(fd)
     end
     local contentH = -y + 6
     c:SetHeight(contentH)
+    -- a gorgetes ne logjon tul a (most rovidebb / magasabb) tartalmon
+    local viewH = (f:GetHeight() or 0) - SUM_CHROME
+    local maxS = math.max(0, contentH - viewH)
+    if (f.scroll:GetVerticalScroll() or 0) > maxS then f.scroll:SetVerticalScroll(maxS) end
+    if f.bar then f.bar.Update() end
+    return contentH
+end
+
+function F.ShowSummary(fd)
+    local f = SummaryFrame()
+    S.RestorePos(f, "farmSumPos")
+    local data = F.SummaryData(fd)
+    f.data = data
+    f.totals = data.totals -- a LOOT sorok tooltipje ebbol bont
+    f.fd = fd or DB()
+    local w, h = SumSize()
+    f:SetWidth(w)
     f.scroll:SetVerticalScroll(0)
-    f:SetHeight(26 + math.min(contentH, SUM_VIEW) + 52)
+    local contentH = F.LayoutSummary()
+    -- mentett magassag (fogantyu), kulonben a tartalomhoz igazodik (SUM_VIEW folott gorget)
+    f:SetHeight(h or math.max(SUM_MIN_H, SUM_CHROME + math.min(contentH, SUM_VIEW)))
     f:Show()
     if f.bar then f.bar.Update() end
 end

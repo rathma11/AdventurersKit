@@ -2479,6 +2479,47 @@ test("farm session: consumable strip never pins the panel in combat", function()
     W.items = nil
 end)
 
+-- Summary window: wider default, bottom-right grip resizes it (bounds), the size is saved, the rows
+-- reflow to the new width, right click on the grip resets.
+test("farm session: summary window resizable", function()
+    local F = NS.Farm
+    QuestFocusDB.farmSumSize = nil
+    SlashCmdList.QUESTFOCUS("farm start")
+    SlashCmdList.QUESTFOCUS("farm stop")
+    local sf = F.SummaryFrame()
+    if not check(sf and sf:IsShown() and sf.grip, "summary shown with a grip") then return end
+    eq(sf:GetWidth(), 400, "default width")
+    eq(sf.child:GetWidth(), 392, "content fits the width")
+    W.FireScript(sf.grip, "OnMouseDown", "LeftButton")
+    sf:SetSize(560, 350)
+    W.FireScript(sf, "OnSizeChanged", 560, 350)
+    eq(sf.child:GetWidth(), 552, "rows reflow while dragging")
+    W.FireScript(sf.grip, "OnMouseUp", "LeftButton")
+    local s = QuestFocusDB.farmSumSize
+    check(s and s.w == 560 and s.h == 350, "size saved")
+    W.FireScript(sf.grip, "OnMouseDown", "LeftButton")
+    sf:SetSize(5000, 50)
+    W.FireScript(sf.grip, "OnMouseUp", "LeftButton")
+    s = QuestFocusDB.farmSumSize
+    check(s.w == 760 and s.h == 200, "clamped to the bounds")
+    sf:Hide()
+    QuestFocusDB.farmSumSize = { w = 500, h = 420 }
+    F.ShowSummary(rawget(NS.CharDB(), "farm"))
+    eq(sf:GetWidth() .. "x" .. sf:GetHeight(), "500x420", "saved size used when it opens")
+    local wide = false
+    for _, it in ipairs(sf.items) do
+        if it.hit and it.hit:GetWidth() == 472 then wide = true end
+    end
+    check(wide, "row hover areas follow the width")
+    W.FireScript(sf.grip, "OnEnter")
+    check(contains(table.concat(GameTooltip.__lines or {}, "\n"), "Drag to resize"), "grip tooltip")
+    GameTooltip:Hide()
+    W.FireScript(sf.grip, "OnClick", "RightButton")
+    check(QuestFocusDB.farmSumSize == nil, "right click resets the size")
+    eq(sf:GetWidth(), 400, "back to the default width")
+    sf:Hide()
+end)
+
 -- Pause button in the farm view's title row (same as /ak farm pause | resume): Pause <-> Resume, the
 -- time box says PAUSED and the timer stands; gone in quest mode / after stop.
 test("farm session: pause button", function()
