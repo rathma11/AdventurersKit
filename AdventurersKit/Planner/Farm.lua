@@ -229,8 +229,38 @@ function F.Totals(fd, now)
     t.cons = F.ConsCost and F.ConsCost(fd) or { total = 0, list = {} }
     t.consCost = t.cons.total or 0
     t.profit = t.loot - t.consCost
-    if t.elapsed >= 60 then t.profitH = t.profit / h end
+    -- ket tiszta haszon: ha mindent eladsz az AH-n (csak aukcios addonnal), es ha mindent vendorolsz
+    -- (sok item 1 ezustert all az AH-n es sosem kel el: ez a biztos szam)
+    t.profitV = t.money + t.vendor - t.consCost
+    t.profitAH = F.AHSource() and (t.money + t.best - t.consCost) or nil
+    if t.elapsed >= 60 then
+        t.profitH = t.profit / h
+        t.profitVH = t.profitV / h
+        t.profitAHH = t.profitAH and t.profitAH / h or nil
+    end
     return t
+end
+
+-- Osszeg + ora rata tabla (osszegzo "TOTAL AND PER HOUR", arany tooltip): mindig ugyanazok a sorok,
+-- hogy a sessionok osszevethetok. { label, total (szoveg), rate (szoveg vagy nil), tip = "xp" | "gold" }
+function F.RateTable(t, fd)
+    local src = F.AHSource()
+    local h = t.elapsed >= 60 and (t.elapsed / 3600) or nil
+    local function num(v) return { Num(v), h and Num(math.floor(v / h + 0.5)) or nil } end
+    local function money(v) return { F.FormatMoney(v), h and F.FormatMoney(v / h) or nil } end
+    local out = {}
+    local function add(label, pair, tip, color)
+        out[#out + 1] = { label = label, total = pair[1], rate = pair[2], tip = tip, color = color }
+    end
+    add(L["XP"], num(t.xp), "xp")
+    add(L["Kills"], num(fd and fd.killCount or 0), "xp")
+    add(L["Looted gold"], money(t.money), "gold")
+    add(L["Items (vendor)"], money(t.vendor), "gold")
+    if src then add(L["Items (AH)"], money(t.best), "gold") else add(L["Items (AH)"], { "-" }, "gold") end
+    add(L["Consumables"], money(-(t.consCost or 0)), "gold")
+    if src then add(L["Net (sell on AH)"], money(t.profitAH), "gold", t.profitAH >= 0 and "good" or "bad") end
+    add(L["Net (vendor all)"], money(t.profitV), "gold", t.profitV >= 0 and "good" or "bad")
+    return out
 end
 
 function F.IsRunning() local fd = DB() return fd and fd.running or false end
@@ -905,38 +935,65 @@ local function Col(hex, s) return "|cff" .. hex .. s .. "|r" end
 -- Arany bontas a tooltipbe: Coins / Items / Totals / hogyan szamolja; osszeg es ora rata (1 perc utan)
 -- extra(tt): tovabbi szekciok a megjegyzesek ele (elo nezet: top itemek, legtobbet olt mobok);
 -- visszaadhat egy tovabbi megjegyzest
+-- Tooltipben ket igazitott oszlop (osszeg | ora rata) a jobb oldalon: a GameTooltip csak ket oszlopos,
+-- ezert a jobb szoveg "osszeg + szokozok + rata"; a szokozok szamat a rata merheto szelessegebol
+-- szamoljuk, igy az osszeg oszlop jobb szele mindenhol ugyanott van (szokoznyi pontossaggal).
+local measure
+local function TextW(s)
+    if not measure then
+        measure = UIParent:CreateFontString(nil, "OVERLAY")
+        local fo = rawget(_G, "GameTooltipText")
+        if fo then measure:SetFontObject(fo) else measure:SetFontObject("GameFontHighlight") end
+        measure:Hide()
+    end
+    measure:SetText(s)
+    return measure:GetStringWidth() or 0
+end
+local function SpaceW()
+    local w = (TextW("x          x") - TextW("xx")) / 10
+    return w > 0 and w or 3
+end
+-- rows: { total, rate } (szoveg); visszaadja a jobb oldali szovegeket ugyanabban a sorrendben
+function F.TwoCols(rows, gap)
+    local colW = 0
+    for _, r in ipairs(rows) do colW = math.max(colW, TextW(r[2] or "-")) end
+    local sw = SpaceW()
+    local out = {}
+    for i, r in ipairs(rows) do
+        local rate = r[2] or "-"
+        local pad = math.max(1, math.floor((colW - TextW(rate)) / sw + 0.5) + (gap or 4))
+        out[i] = r[1] .. string.rep(" ", pad) .. rate
+    end
+    return out
+end
+
 function F.GoldBreakdown(tt, t, extra)
     local src = F.AHSource()
     local h = t.elapsed >= 60 and (t.elapsed / 3600) or nil
-    local function money(v, hex)
-        local m = F.FormatMoney(v)
-        if hex then m = Col(hex, m) end
-        return m .. (h and ("  " .. Col(C_RATE, F.FormatMoney(v / h) .. L["/h"])) or "")
+    -- tabla: fejlec (Total | /h), aztan a sorok (osszegzo "TOTAL AND PER HOUR" sorai)
+    local tbl = F.RateTable(t, DB())
+    local pairs_ = { { L["Total"], L["/h"] } }
+    for _, r in ipairs(tbl) do
+        pairs_[#pairs_ + 1] = { r.total, r.rate and Col(C_RATE, r.rate) or Col(C_RATE, "-") }
     end
-    Section(tt, L["Coins"], true)
-    Row(tt, L["Raw gold looted"], money(t.money))
-    Section(tt, L["Items"])
-    Row(tt, L["If you vendor them"], money(t.vendor))
-    if src then
-        Row(tt, L["If you sell them on the AH"] .. " " .. Col(C_SRC, "(" .. src .. ")"), money(t.best))
-    else
-        Row(tt, L["On the AH"], Col(C_RATE, L["needs Auctionator, TSM or Auctioneer"]))
-    end
-    Section(tt, L["Totals"])
-    Row(tt, L["If vendored"], money(t.money + t.vendor))
-    if src then Row(tt, L["If sold on the AH"], money(t.money + t.best, HEX.GOOD)) end
-    if (t.consCost or 0) > 0 or (F.ConsList and #F.ConsList() > 0) then
-        Row(tt, L["Consumables spent"], money(-(t.consCost or 0)))
-        Row(tt, L["Net (loot - consumables)"], money(t.profit or 0, HEX.GOOD))
+    local right = F.TwoCols(pairs_)
+    Section(tt, L["Total and per hour"], true)
+    tt:AddDoubleLine(" ", right[1], 1, 1, 1, Tip.DIM[1], Tip.DIM[2], Tip.DIM[3])
+    for i, r in ipairs(tbl) do
+        Tip.Row(tt, r.label, right[i + 1], r.color == "good" and Tip.GOOD or (r.color == "bad" and Tip.BAD or nil))
     end
     local extraNote = extra and extra(tt)
     Tip.Gap(tt)
     if extraNote then Note(tt, extraNote) end
-    if src and t.fallback > 0 then
-        Note(tt, (L["%d items count at vendor price (no AH price, soulbound, or the AH pays less)."]):format(t.fallback))
+    if src then
+        Note(tt, (L["AH prices: %s."]):format(src))
+        if t.fallback > 0 then
+            Note(tt, (L["%d items count at vendor price (no AH price, soulbound, or the AH pays less)."]):format(t.fallback))
+        end
+    else
+        Note(tt, L["Items (AH): needs Auctionator, TSM or Auctioneer"])
     end
-    Note(tt, src and L["Gold per hour = (raw gold + items at AH price) / time."]
-        or L["Gold per hour = (raw gold + items at vendor price) / time."])
+    Note(tt, L["Net = looted gold + items - consumables. Net (vendor all) is the safe number: what you get if you vendor every item."])
     if not h then Note(tt, L["Per hour values come after the first minute."]) end
 end
 
@@ -1224,23 +1281,27 @@ function F.SummaryData(fd)
         trow(L["Consumables spent"], F.FormatMoney(t.consCost))
         div()
     end
+    -- NET: ket tiszta haszon egymas alatt: ha az AH-n adod el (csak aukcios addonnal), es ha mindent
+    -- vendorolsz (biztos szam: sok item 1 ezustert all az AH-n es nem kel el)
+    local function net(v) return ("|cff%s%s|r"):format(v >= 0 and HEX.GOOD or "ff4444", F.FormatMoney(v)) end
     sec(L["NET"])
-    trow(src and L["Loot value (AH)"] or L["Loot value (vendor)"], F.FormatMoney(t.loot))
+    if src then trow(L["Loot value (AH)"], F.FormatMoney(t.money + t.best)) end
+    trow(L["Loot value (vendor)"], F.FormatMoney(t.money + t.vendor))
     trow(L["Consumables spent"], F.FormatMoney(-t.consCost))
-    trow(L["Net profit"], ("|cff%s%s|r"):format(t.profit >= 0 and HEX.GOOD or "ff4444", F.FormatMoney(t.profit)))
+    if src then trow(L["Net (sell on AH)"], net(t.profitAH)) end
+    trow(L["Net (vendor all)"], net(t.profitV))
     div()
 
-    -- PER HOUR: mindig ugyanazok a sorok (mint a chat masodik sora), hogy a sessionok osszevethetok
-    sec(L["PER HOUR"])
-    local none = dim(short and L["- (under 1 min)"] or "-")
-    local function rnum(v) local r = PerHour(t, v) return r and Num(math.floor(r + 0.5)) or none end
-    local function rmoney(v) local r = PerHour(t, v) return r and F.FormatMoney(r) or none end
-    xrow(L["XP"], rnum(t.xp))
-    xrow(L["Kills"], rnum(fd.killCount or 0))
-    trow(L["Looted gold"], rmoney(t.money))
-    trow(L["Items (vendor)"], rmoney(t.vendor))
-    trow(L["Items (AH)"], src and rmoney(t.best) or dim("-"))
-    trow(L["Net profit"], rmoney(t.profit))
+    -- TOTAL AND PER HOUR: tabla (fejlec + osszeg | ora rata oszlop); mindig ugyanazok a sorok, hogy
+    -- a sessionok osszevethetok
+    sec(L["TOTAL AND PER HOUR"])
+    out[#out + 1] = { label = "", value = dim(L["Total"]), rate = dim(L["Per hour"]), head = true }
+    local none = dim(short and L["after 1 min"] or "-")
+    for _, r in ipairs(F.RateTable(t, fd)) do
+        local total = r.total
+        if r.color then total = ("|cff%s%s|r"):format(r.color == "good" and HEX.GOOD or "ff4444", total) end
+        out[#out + 1] = { label = r.label, value = total, rate = r.rate or none, tip = r.tip }
+    end
     out.totals = t
     return out
 end
@@ -1250,7 +1311,9 @@ function F.SummaryLines(fd)
     local out = {}
     for _, e in ipairs(F.SummaryData(fd)) do
         if e.sec then out[#out + 1] = e.sec
-        elseif e.label then out[#out + 1] = e.label .. ": " .. e.value end
+        elseif e.label then
+            out[#out + 1] = e.label .. ": " .. e.value .. (e.rate and (" | " .. e.rate) or "")
+        end
     end
     return out
 end
@@ -1294,12 +1357,20 @@ function F.ChatExtraLines(fd)
     for _, c in ipairs(t.cons.list) do
         if c.used > 0 then parts[#parts + 1] = c.used .. "x " .. c.link end
     end
-    -- tiszta haszon: csak ha van consumable (kulonben ugyanaz, mint a loot az elso sorban)
-    if #t.cons.list > 0 or t.consCost > 0 then
-        out[#out + 1] = (L["Net: %s (loot %s - consumables %s%s), %s per hour"]):format(F.FormatMoney(t.profit),
-            F.FormatMoney(t.loot), F.FormatMoney(t.consCost), #parts > 0 and (": " .. table.concat(parts, ", ")) or "",
-            t.profitH and F.FormatMoney(t.profitH) or "-")
+    -- tiszta haszon: AH-n eladva es mindent vendorolva (osszeg, ora rata), utana a consumables
+    local function m(v) return v and F.FormatMoney(v) or "-" end
+    local netLine
+    if t.profitAH then
+        netLine = (L["Net (sell on AH): %s, %s/h | Net (vendor all): %s, %s/h"]):format(
+            m(t.profitAH), m(t.profitAHH), m(t.profitV), m(t.profitVH))
+    else
+        netLine = (L["Net (vendor all): %s, %s/h"]):format(m(t.profitV), m(t.profitVH))
     end
+    if #t.cons.list > 0 or t.consCost > 0 then
+        netLine = netLine .. (L[" (consumables -%s%s)"]):format(F.FormatMoney(t.consCost),
+            #parts > 0 and (": " .. table.concat(parts, ", ")) or "")
+    end
+    out[#out + 1] = netLine
     for i, m in ipairs(F.MobStats(fd)) do
         if i > 3 then break end
         out[#out + 1] = "  " .. F.MobLabel(m) .. ": " .. F.MobLine(m)
@@ -1471,6 +1542,7 @@ local function SumItem(i, kind)
     if it and it.kind ~= kind then
         if it.a then it.a:Hide() end
         if it.b then it.b:Hide() end
+        if it.c then it.c:Hide() end
         if it.hit then it.hit:Hide() end
         it = nil
     end
@@ -1487,6 +1559,10 @@ local function SumItem(i, kind)
             it.b = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
             it.b:SetJustifyH("RIGHT")
             it.b:SetWordWrap(false)
+            -- harmadik oszlop (TOTAL AND PER HOUR tabla: ora rata)
+            it.c = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+            it.c:SetJustifyH("RIGHT")
+            it.c:SetWordWrap(false)
             -- hover terulet (LOOT sorok): arany bontas tooltip
             it.hit = CreateFrame("Button", nil, parent)
             S.RowHighlight(it.hit)
@@ -1542,11 +1618,25 @@ function F.LayoutSummary()
             it.a:SetText(e.label)
             it.a:SetTextColor(e.sub and 0.75 or 1, e.sub and 0.75 or 1, e.sub and 0.75 or 1)
             it.a:SetPoint("TOPLEFT", c, "TOPLEFT", e.sub and 24 or 14, y)
-            it.a:SetWidth(W * 0.58 - (e.sub and 10 or 0))
             it.b:ClearAllPoints()
             it.b:SetText(e.value)
-            it.b:SetPoint("TOPRIGHT", c, "TOPRIGHT", -14, y)
-            it.b:SetWidth(W * 0.40)
+            if e.rate then
+                -- tabla sor: cimke | osszeg | ora rata (ket jobbra igazitott oszlop)
+                local colW = math.floor(W * 0.30)
+                it.a:SetWidth(W - 28 - 2 * colW - 8)
+                it.b:SetPoint("TOPRIGHT", c, "TOPRIGHT", -14 - colW - 8, y)
+                it.b:SetWidth(colW)
+                it.c:ClearAllPoints()
+                it.c:SetText(e.rate)
+                it.c:SetPoint("TOPRIGHT", c, "TOPRIGHT", -14, y)
+                it.c:SetWidth(colW)
+                it.c:Show()
+            else
+                it.a:SetWidth(W * 0.58 - (e.sub and 10 or 0))
+                it.b:SetPoint("TOPRIGHT", c, "TOPRIGHT", -14, y)
+                it.b:SetWidth(W * 0.40)
+                it.c:Hide()
+            end
             it.b:Show()
             it.hit:ClearAllPoints()
             it.hit:SetPoint("TOPLEFT", c, "TOPLEFT", 10, y + 1)
@@ -1561,6 +1651,7 @@ function F.LayoutSummary()
         local it = f.items[i]
         if it.a then it.a:Hide() end
         if it.b then it.b:Hide() end
+        if it.c then it.c:Hide() end
         if it.hit then it.hit:Hide() end
     end
     local contentH = -y + 6

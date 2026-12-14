@@ -2000,27 +2000,29 @@ test("farm session: totals, pause, summary", function()
     F.RouteTooltip(NS.panel)
     local tip = table.concat(GameTooltip.__lines or {}, "\n")
     check(contains(tip, "[BoP Ring]") and contains(tip, "[Linen Cloth]"), "tooltip lists the top items")
-    for _, want in ipairs({ "Raw gold looted", "If you vendor them", "If you sell them on the AH", "Auctionator",
-        "2 items count at vendor price", "If vendored", "If sold on the AH", "Gold per hour = (raw gold + items at AH price)" }) do
+    for _, want in ipairs({ "Total and per hour", "Looted gold", "Items (vendor)", "Items (AH)", "Consumables",
+        "Net (sell on AH)", "Net (vendor all)", "AH prices: Auctionator", "2 items count at vendor price" }) do
         check(contains(tip, want), "gold breakdown: " .. want)
     end
-    -- 0.8.8: sections in order (Coins, Items, Totals, then the top items), blank lines between them,
-    -- notes at the bottom; per hour values grey, the AH total green, the price source muted
+    -- the table: a header (Total | /h), then the rows; total and per hour in two aligned columns, per hour
+    -- grey, the nets green; then the top items, notes at the bottom
     local lines = GameTooltip.__lines or {}
     local function at(text)
         for i, l in ipairs(lines) do if contains(l, text) then return i end end
     end
-    local iC, iI, iT, iTop, iNote = at("Coins"), at("Items"), at("Totals"), at("Top looted items"), at("Gold per hour =")
-    check(iC and iI and iT and iTop and iNote and iC < iI and iI < iT and iT < iTop and iTop < iNote,
-        "gold tooltip sections in order, notes last")
-    check(iI and lines[iI - 1] == " ", "blank line before a section")
-    check(contains(tip, "|cff888888") and contains(tip, "/h|r"), "per hour values in grey")
-    local ahTotal = lines[at("If sold on the AH") or 0] or ""
-    check(contains(ahTotal, "|cff33ff99"), "AH total in green")
-    check(contains(tip, "|cff888888(Auctionator)|r"), "price source in grey")
+    local iT, iTop, iNote = at("Total and per hour"), at("Top looted items"), at("AH prices:")
+    check(iT and iTop and iNote and iT < iTop and iTop < iNote, "gold tooltip sections in order, notes last")
+    check(iTop and lines[iTop - 1] == " ", "blank line before a section")
+    check(iT and contains(lines[iT + 1] or "", "Total") and contains(lines[iT + 1] or "", "/h"), "header row: Total | /h")
+    check(contains(tip, "|cff888888"), "per hour values in grey")
+    local netV = lines[at("Net (vendor all)") or 0] or ""
+    check(contains(netV, "|cff888888") and contains(netV, "    "), "net row: total, padding, per hour")
+    -- columns: padding = rate column width - this rate's width (stub: 6 px per char, 6 px per space)
+    local r = F.TwoCols({ { "1", "22" }, { "333", "4444" } }, 1)
+    eq(r[1], "1   22", "short rate: more padding") eq(r[2], "333 4444", "widest rate: the gap only")
     GameTooltip:Hide()
     W.FireScript(NS.panel.statBoxes[3], "OnEnter")
-    check(contains(table.concat(GameTooltip.__lines or {}, "\n"), "If sold on the AH"), "stat box 3 hover: breakdown")
+    check(contains(table.concat(GameTooltip.__lines or {}, "\n"), "Net (sell on AH)"), "stat box 3 hover: breakdown")
     GameTooltip:Hide()
 
     -- stop: summary window + one line in chat, panel back to quests
@@ -2039,7 +2041,8 @@ test("farm session: totals, pause, summary", function()
     local sum = table.concat(F.SummaryLines(fd), "\n")
     for _, want in ipairs({ "TIME AND XP", "KILLS", "LOOT", "Duration", "Mobs killed", "Mangy Wolf x2: avg 45 XP", "XP gained",
         "Levels gained", "Raw gold looted", "Items looted", "Items at vendor price", "Items at AH price",
-        "2 at vendor price (no AH price)", "PER HOUR", "Looted gold", "Items (vendor)", "Items (AH)" }) do
+        "2 at vendor price (no AH price)", "TOTAL AND PER HOUR", "Looted gold: ", "Items (vendor): ", "Items (AH): ",
+        "Net (sell on AH): ", "Net (vendor all): ", ": |cff999999Total|r | |cff999999Per hour|r" }) do
         check(contains(sum, want), "summary: " .. want)
     end
     check(not contains(sum, "Gold per hour") and not contains(sum, "XP per hour"), "summary: no rates mixed into totals")
@@ -2062,7 +2065,7 @@ test("farm session: totals, pause, summary", function()
     check(hit ~= nil, "summary LOOT rows are hoverable")
     if hit then
         W.FireScript(hit, "OnEnter")
-        check(contains(table.concat(GameTooltip.__lines or {}, "\n"), "If vendored"), "summary hover: gold breakdown")
+        check(contains(table.concat(GameTooltip.__lines or {}, "\n"), "Net (vendor all)"), "summary hover: gold breakdown")
         GameTooltip:Hide()
     end
     -- 0.8.8: the item lines are item rows: item tooltip on hover, shift-click: link in chat, ctrl-click: dressing room
@@ -2226,7 +2229,7 @@ test("farm session: live counters, rested XP, summary groups", function()
         if e.sec then secs[#secs + 1] = e.sec end
         if e.div then divs = divs + 1 end
     end
-    eq(table.concat(secs, ","), "TIME AND XP,KILLS,PULLS,LOOT,NET,PER HOUR", "summary groups")
+    eq(table.concat(secs, ","), "TIME AND XP,KILLS,PULLS,LOOT,NET,TOTAL AND PER HOUR", "summary groups")
     eq(divs, 5, "dividers between the groups")
     local sum = table.concat(F.SummaryLines(fd), "\n")
     check(contains(sum, "of it rested bonus: 250"), "summary: rested part")
@@ -2357,6 +2360,8 @@ test("farm session: per mob, pulls, loot attribution, consumables, net", functio
     eq(t.cons.list[2].src, "vendor", "no AH price: vendor price")
     eq(t.profit, t.loot - t.consCost, "net = loot value - consumables")
     eq(t.loot, 8000 + t.best, "loot value with an auction addon: AH price")
+    eq(t.profitV, 8000 + t.vendor - t.consCost, "net if vendored = gold + vendor value - consumables")
+    eq(t.profitAH, 8000 + t.best - t.consCost, "net if sold on the AH")
 
     -- reload: everything is in the saved session table
     W.Fire("PLAYER_LOGOUT")
@@ -2371,15 +2376,16 @@ test("farm session: per mob, pulls, loot attribution, consumables, net", functio
     for _, want in ipairs({ "Scarlet Defender x3 (51-53): avg 1,200 XP", "Scarlet Sentry x1: avg 1,000 XP", "PULLS",
         "Pulls: 2", "Biggest pull: 3 mobs", "XP per pull: 2,300", "Time in combat", "XP per minute in combat",
         "CONSUMABLES", "Elixir of the Mongoose]|h|r x1", "Superior Healing Potion]|h|r x2", "Consumables spent", "NET",
-        "Loot value (AH)", "Net profit" }) do
+        "Loot value (AH)", "Loot value (vendor)", "Net (sell on AH)", "Net (vendor all)" }) do
         check(contains(sum, want), "summary: " .. want)
     end
     local secs = {}
     for _, e in ipairs(F.SummaryData(fd)) do if e.sec then secs[#secs + 1] = e.sec end end
-    eq(table.concat(secs, ","), "TIME AND XP,KILLS,PULLS,LOOT,CONSUMABLES,NET,PER HOUR", "summary groups")
+    eq(table.concat(secs, ","), "TIME AND XP,KILLS,PULLS,LOOT,CONSUMABLES,NET,TOTAL AND PER HOUR", "summary groups")
     local chat = table.concat(W.chat, "\n", before + 1)
     check(contains(chat, "Pulls: 2, avg 2.0 mobs, biggest 3"), "chat: pulls")
-    check(contains(chat, "Net: ") and contains(chat, "1x |cffffffff|Hitem:13452"), "chat: net and consumables used")
+    check(contains(chat, "Net (sell on AH): ") and contains(chat, "| Net (vendor all): ")
+        and contains(chat, "1x |cffffffff|Hitem:13452"), "chat: both nets and consumables used")
     check(contains(chat, "Scarlet Defender x3 (51-53): avg 1,200 XP"), "chat: per mob line")
     local sf = F.SummaryFrame()
     check(sf.scroll and sf.child, "summary content scrolls")
