@@ -165,6 +165,18 @@ F.ConsStartLearn = StartLearn
 
 -- Az item sajat cooldownja (az elixirek kozos ~5 mp-e is; a GCD-t nem nezzuk): start, dur, hatra
 -- (0 = hasznalhato). C_Container.GetItemCooldown vagy a regi GetItemCooldown, amelyik van.
+-- Fajta szerinti csoport (a sorban az egyfajtak egymas mellett): az item alosztalya (Consumable =
+-- classID 0): 3 Flask, 2 Elixir, 4 Scroll, 5 Food & Drink, 1 Potion, 6 Item Enhancement, 7 Bandage;
+-- ismeretlen / egyeb (0, 8) a vegen. Visszaad: rang (kisebb = elobb).
+local KIND_RANK = { [3] = 1, [2] = 2, [4] = 3, [5] = 4, [1] = 5, [6] = 6, [7] = 7 }
+function F.ConsKind(id)
+    local get = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
+    if not get then return 9 end
+    local ok, _, _, _, _, _, classID, subID = pcall(get, id)
+    if not ok or classID ~= 0 then return 9 end
+    return KIND_RANK[subID] or 8
+end
+
 function F.ConsCooldown(id)
     local getItemCD = (C_Container and C_Container.GetItemCooldown) or GetItemCooldown
     if not (id and getItemCD) then return 0, 0, 0 end

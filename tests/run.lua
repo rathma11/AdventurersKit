@@ -2665,22 +2665,22 @@ test("farm session: summary window resizable", function()
     sf:Hide()
 end)
 
--- Item cooldown (elixirs share ~5 s, scrolls don't): spiral + seconds on the icon, the ready ones first
--- among the missing; a click on a cooling item uses nothing and locks nothing; the 3 s lockout after a
+-- Item cooldown (elixirs share ~5 s, scrolls don't): spiral + seconds on the icon; the missing ones are
+-- grouped by kind (elixirs together, scrolls together), not re-sorted by cooldown; a click on a cooling item uses nothing and locks nothing; the 3 s lockout after a
 -- use is per item, the other icons stay clickable.
-test("consumables: item cooldown, ready ones first, per-item lockout", function()
+test("consumables: item cooldown spiral, grouped by kind, per-item lockout", function()
     local F = NS.Farm
     local c = NS.CharDB()
     rawset(c, "consumables", nil)
     QuestFocusDB.farmConsGuard = nil
-    W.items = { [8888] = 3, [7777] = 3 }
-    W.itemSub = { [8888] = 2, [7777] = 4 }
+    W.items = { [8888] = 3, [7777] = 3, [6666] = 2 }
+    W.itemSub = { [8888] = 2, [7777] = 4, [6666] = 2 }
     W.player.auras = {}
     QuestFocusDB.buffLearn = QuestFocusDB.buffLearn or {}
     QuestFocusDB.buffLearnId = QuestFocusDB.buffLearnId or {}
     QuestFocusDB.buffLearn[8888], QuestFocusDB.buffLearnId[8888] = "Elixir of Giants", 11405
-    QuestFocusDB.buffLearn[7777], QuestFocusDB.buffLearnId[7777] = "Agility", 12174
-    F.ConsAdd(8888); F.ConsAdd(7777)
+    QuestFocusDB.buffLearn[6666], QuestFocusDB.buffLearnId[6666] = "Greater Agility", 11334
+    F.ConsAdd(8888); F.ConsAdd(7777); F.ConsAdd(6666)
     local CC = rawget(_G, "C_Container")
     local realCD = CC.GetItemCooldown
     local cdUntil = W.time + 5
@@ -2690,7 +2690,7 @@ test("consumables: item cooldown, ready ones first, per-item lockout", function(
     end
     F.RefreshCons(true)
     NS.RebuildBuffBar()
-    eq(table.concat(NS.BuffConsRowIds() or {}, ","), "7777,8888", "the scroll (ready) before the cooling elixir")
+    eq(table.concat(NS.BuffConsRowIds() or {}, ","), "8888,6666,7777", "the two elixirs together, then the scroll (no cooldown re-sort)")
     local function B(id)
         for _, x in ipairs(NS.BuffConsButtons) do if x:IsShown() and x.itemId == id then return x end end
     end
@@ -2709,16 +2709,17 @@ test("consumables: item cooldown, ready ones first, per-item lockout", function(
     check(sc.blocked and sc.blockWhy == "used", "the used scroll: locked for a moment")
     F.RefreshCons(true)
     check(not B(8888).blocked, "the elixir is not locked by the scroll's use")
-    -- the cooldown ends: the elixir is ready, first again
+    -- the cooldown ends: the spiral goes, the order stays
     W.Advance(6, 1)
     F.RefreshCons(true)
     NS.RefreshConsRow()
-    eq(NS.BuffConsRowIds()[1], 8888, "cooldown over: the elixir first")
+    eq(NS.BuffConsRowIds()[1], 8888, "cooldown over: same order")
     check(not B(8888).cd:IsShown(), "spiral gone")
     eq(B(8888).time:GetText(), "|cffff4444off|r", "missing: red off again")
     CC.GetItemCooldown = realCD
     rawset(c, "consumables", nil)
     QuestFocusDB.buffLearn[8888], QuestFocusDB.buffLearnId[8888] = nil, nil
+    QuestFocusDB.buffLearn[6666], QuestFocusDB.buffLearnId[6666] = nil, nil
     QuestFocusDB.buffLearn[7777], QuestFocusDB.buffLearnId[7777] = nil, nil
     W.items, W.itemSub, W.player.auras = nil, nil, {}
     NS.RebuildBuffBar()

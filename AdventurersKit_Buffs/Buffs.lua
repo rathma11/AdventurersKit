@@ -1476,18 +1476,18 @@ local function ConsRowIds()
     if not FC then return nil end
     local list = FC.ConsList()
     if #list == 0 then return nil end
-    -- a hianyzok kozt elol, ami most kattinthato (nincs cooldownon, pl. scroll), utana ami meg cooldownon
-    -- van (az elixirek kozos cooldownja); a sorrend csak az allapot valtozasakor valtozik
-    local ready, cooling, ok = {}, {}, {}
-    for _, id in ipairs(list) do
-        if not ConsNeeds(id) then ok[#ok + 1] = id
-        elseif select(3, FC.ConsCooldown(id)) > 0 then cooling[#cooling + 1] = id
-        else ready[#ready + 1] = id end
+    -- a hianyzok fajta szerint egymas mellett (flaskok, elixirek, scrollok, kaja...), azon belul a
+    -- lista sorrendje; cooldown szerint nem rendez (ne ugraljanak az ikonok), azt a spiral mutatja
+    local need, ok = {}, {}
+    for i, id in ipairs(list) do
+        if ConsNeeds(id) then need[#need + 1] = { id = id, k = FC.ConsKind(id), i = i } else ok[#ok + 1] = id end
     end
-    if #ready + #cooling == 0 then return nil end
-    for _, id in ipairs(cooling) do ready[#ready + 1] = id end
-    for _, id in ipairs(ok) do ready[#ready + 1] = id end
-    return ready
+    if #need == 0 then return nil end
+    table.sort(need, function(a, b) if a.k ~= b.k then return a.k < b.k end return a.i < b.i end)
+    local out = {}
+    for _, e in ipairs(need) do out[#out + 1] = e.id end
+    for _, id in ipairs(ok) do out[#out + 1] = id end
+    return out
 end
 NS.BuffConsRowIds = ConsRowIds -- tests\run.lua
 
