@@ -2665,6 +2665,65 @@ test("farm session: summary window resizable", function()
     sf:Hide()
 end)
 
+-- Item cooldown (elixirs share ~5 s, scrolls don't): spiral + seconds on the icon, the ready ones first
+-- among the missing; a click on a cooling item uses nothing and locks nothing; the 3 s lockout after a
+-- use is per item, the other icons stay clickable.
+test("consumables: item cooldown, ready ones first, per-item lockout", function()
+    local F = NS.Farm
+    local c = NS.CharDB()
+    rawset(c, "consumables", nil)
+    QuestFocusDB.farmConsGuard = nil
+    W.items = { [8888] = 3, [7777] = 3 }
+    W.itemSub = { [8888] = 2, [7777] = 4 }
+    W.player.auras = {}
+    QuestFocusDB.buffLearn = QuestFocusDB.buffLearn or {}
+    QuestFocusDB.buffLearnId = QuestFocusDB.buffLearnId or {}
+    QuestFocusDB.buffLearn[8888], QuestFocusDB.buffLearnId[8888] = "Elixir of Giants", 11405
+    QuestFocusDB.buffLearn[7777], QuestFocusDB.buffLearnId[7777] = "Agility", 12174
+    F.ConsAdd(8888); F.ConsAdd(7777)
+    local CC = rawget(_G, "C_Container")
+    local realCD = CC.GetItemCooldown
+    local cdUntil = W.time + 5
+    CC.GetItemCooldown = function(id)
+        if id == 8888 and W.time < cdUntil then return cdUntil - 5, 5, 1 end
+        return 0, 0, 1
+    end
+    F.RefreshCons(true)
+    NS.RebuildBuffBar()
+    eq(table.concat(NS.BuffConsRowIds() or {}, ","), "7777,8888", "the scroll (ready) before the cooling elixir")
+    local function B(id)
+        for _, x in ipairs(NS.BuffConsButtons) do if x:IsShown() and x.itemId == id then return x end end
+    end
+    local el, sc = B(8888), B(7777)
+    if not check(el and sc, "both icons") then CC.GetItemCooldown = realCD return end
+    check(el.cd and el.cd:IsShown(), "cooldown spiral on the elixir")
+    check(not sc.cd:IsShown(), "no spiral on the scroll")
+    eq(el.time:GetText(), "|cffaaaaaa5s|r", "seconds left under the icon")
+    -- a click on the cooling elixir: nothing used, nothing locked, no chat
+    local before = #W.chat
+    W.FireScript(el, "PreClick", "LeftButton"); W.FireScript(el, "PostClick", "LeftButton")
+    check(not el.blocked, "cooling click: no lockout")
+    eq(#W.chat, before, "cooling click: nothing in chat")
+    -- the scroll is used: only the scroll is locked
+    W.FireScript(sc, "PreClick", "LeftButton"); W.FireScript(sc, "PostClick", "LeftButton")
+    check(sc.blocked and sc.blockWhy == "used", "the used scroll: locked for a moment")
+    F.RefreshCons(true)
+    check(not B(8888).blocked, "the elixir is not locked by the scroll's use")
+    -- the cooldown ends: the elixir is ready, first again
+    W.Advance(6, 1)
+    F.RefreshCons(true)
+    NS.RefreshConsRow()
+    eq(NS.BuffConsRowIds()[1], 8888, "cooldown over: the elixir first")
+    check(not B(8888).cd:IsShown(), "spiral gone")
+    eq(B(8888).time:GetText(), "|cffff4444off|r", "missing: red off again")
+    CC.GetItemCooldown = realCD
+    rawset(c, "consumables", nil)
+    QuestFocusDB.buffLearn[8888], QuestFocusDB.buffLearnId[8888] = nil, nil
+    QuestFocusDB.buffLearn[7777], QuestFocusDB.buffLearnId[7777] = nil, nil
+    W.items, W.itemSub, W.player.auras = nil, nil, {}
+    NS.RebuildBuffBar()
+end)
+
 -- Reuse guard: a consumable icon does not use the item again while its buff has N+ minutes left
 -- (Options, default 5, 0 = off), while you eat, or for a few seconds after a click. The secure button
 -- loses its "type1" out of combat; the icon is dimmed, a click says why.

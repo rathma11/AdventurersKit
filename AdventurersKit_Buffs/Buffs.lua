@@ -1398,6 +1398,7 @@ end
 ---------------------------------------------------------------------------
 local FC = NS.Farm and NS.Farm.ConsList and NS.Farm -- a core consumables API (nil: nincs sor)
 local CONS_H, CONS_STEP = 38, 26
+local consTick -- masodpercenkenti frissites, amig valami cooldownon van
 local consBtns, consAdd = {}, nil
 local consLabel = alert:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
 consLabel:SetJustifyH("LEFT")
@@ -1414,6 +1415,11 @@ local function ConsBtn(i)
     local hl = b:CreateTexture(nil, "HIGHLIGHT")
     hl:SetAllPoints()
     hl:SetColorTexture(1, 1, 1, 0.2)
+    -- az item cooldownja (pl. az elixirek kozos ~5 mp-e): spiral, a masodpercek az ikon alatt
+    b.cd = CreateFrame("Cooldown", nil, b, "CooldownFrameTemplate")
+    b.cd:SetAllPoints()
+    if b.cd.SetHideCountdownNumbers then b.cd:SetHideCountdownNumbers(true) end
+    b.cd:Hide()
     b.count = b:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
     b.count:SetPoint("BOTTOMRIGHT", 1, -1)
     b.time = alert:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -1470,13 +1476,18 @@ local function ConsRowIds()
     if not FC then return nil end
     local list = FC.ConsList()
     if #list == 0 then return nil end
-    local need, ok = {}, {}
+    -- a hianyzok kozt elol, ami most kattinthato (nincs cooldownon, pl. scroll), utana ami meg cooldownon
+    -- van (az elixirek kozos cooldownja); a sorrend csak az allapot valtozasakor valtozik
+    local ready, cooling, ok = {}, {}, {}
     for _, id in ipairs(list) do
-        if ConsNeeds(id) then need[#need + 1] = id else ok[#ok + 1] = id end
+        if not ConsNeeds(id) then ok[#ok + 1] = id
+        elseif select(3, FC.ConsCooldown(id)) > 0 then cooling[#cooling + 1] = id
+        else ready[#ready + 1] = id end
     end
-    if #need == 0 then return nil end
-    for _, id in ipairs(ok) do need[#need + 1] = id end
-    return need
+    if #ready + #cooling == 0 then return nil end
+    for _, id in ipairs(cooling) do ready[#ready + 1] = id end
+    for _, id in ipairs(ok) do ready[#ready + 1] = id end
+    return ready
 end
 NS.BuffConsRowIds = ConsRowIds -- tests\run.lua
 
@@ -1489,6 +1500,12 @@ local function UpdateConsRow()
             n = n + 1
             if FC.ConsUpdateButton(b) == "missing" then missing = missing + 1 end
         end
+    end
+    local cooling = false
+    for _, b in ipairs(consBtns) do if b:IsShown() and (b.cdLeft or 0) > 0 then cooling = true end end
+    if cooling and not consTick then
+        consTick = true
+        C_Timer.After(1, function() consTick = nil; if NS.RefreshConsRow then NS.RefreshConsRow() end end)
     end
     consLabel:SetText("|cffffd100" .. L["Consumables"] .. "|r  " .. (missing > 0
         and ("|cffff4444" .. (L["%d missing"]):format(missing) .. "|r") or ("|cff33ff99" .. L["all on"] .. "|r")))

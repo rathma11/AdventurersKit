@@ -163,6 +163,18 @@ local function StartLearn(id)
 end
 F.ConsStartLearn = StartLearn
 
+-- Az item sajat cooldownja (az elixirek kozos ~5 mp-e is; a GCD-t nem nezzuk): start, dur, hatra
+-- (0 = hasznalhato). C_Container.GetItemCooldown vagy a regi GetItemCooldown, amelyik van.
+function F.ConsCooldown(id)
+    local getItemCD = (C_Container and C_Container.GetItemCooldown) or GetItemCooldown
+    if not (id and getItemCD) then return 0, 0, 0 end
+    local ok, start, dur, enable = pcall(getItemCD, id)
+    if not ok or not start or start <= 0 or not dur or dur <= 1.5 or enable == 0 then return 0, 0, 0 end
+    local left = start + dur - GetTime()
+    if left <= 0 then return 0, 0, 0 end
+    return start, dur, left
+end
+
 local function CheckLearn()
     if not learning or InCombatLockdown() then return end
     if GetTime() > learning.untilT then learning = nil return end
@@ -381,7 +393,8 @@ function F.ConsBindButton(b)
     b:RegisterForClicks("AnyUp", "AnyDown")
     b:SetAttribute("type1", "macro")
     b:HookScript("PreClick", function(self, button)
-        if button ~= "RightButton" and self.itemId and not self.blocked then StartLearn(self.itemId) end
+        self.cdAtClick = self.itemId and select(3, F.ConsCooldown(self.itemId)) > 0 or nil
+        if button ~= "RightButton" and self.itemId and not self.blocked and not self.cdAtClick then StartLearn(self.itemId) end
     end)
     b:HookScript("PostClick", function(self, button)
         if button ~= "RightButton" and self.itemId then
@@ -396,6 +409,8 @@ function F.ConsBindButton(b)
                         or L["%s: still active (%s left), not used again."]
                     NS.Loud(NS.Print, msg:format(link or ("item:" .. self.itemId), FmtLeft(self.blockLeft or 0)))
                 end
+            elseif self.cdAtClick then
+                -- cooldownon volt (pl. masik elixir utan): nem hasznalta; a spiral mutatja, mikor lehet
             elseif not InCombatLockdown() and F.ConsGuardMin() > 0 then
                 -- most hasznalta: par mp-ig zarolva, amig az aura (eves / buff) meg nem latszik
                 justUsed[self.itemId] = GetTime()
@@ -445,10 +460,18 @@ function F.ConsUpdateButton(b)
     if st == "missing" then b.icon:SetVertexColor(1, 0.45, 0.45) else b.icon:SetVertexColor(1, 1, 1) end
     -- zarolva (meg sokaig tart / eszel): halvany ikon, az ido latszik
     b.icon:SetAlpha(b.blocked and 0.45 or 1)
+    local cdStart, cdDur, cdLeft = F.ConsCooldown(id)
+    if b.cd and b.cdStart ~= cdStart then
+        b.cdStart = cdStart
+        if cdLeft > 0 then b.cd:SetCooldown(cdStart, cdDur); b.cd:Show() else b.cd:Hide() end
+    end
+    b.cdLeft = cdLeft
     if b.time then
         if st == "active" then
             local hex = left < 300 and S.HEX.WARN or S.HEX.GOOD
             b.time:SetText("|cff" .. hex .. FmtLeft(left) .. "|r")
+        elseif st == "missing" and cdLeft > 0 then
+            b.time:SetText("|cffaaaaaa" .. math.ceil(cdLeft) .. "s|r") -- cooldownon: mikor kattinthato
         elseif st == "missing" then
             b.time:SetText("|cffff4444" .. L["off"] .. "|r")
         elseif st == "unknown" then
@@ -641,6 +664,8 @@ local ev = CreateFrame("Frame")
 ev:RegisterEvent("PLAYER_ENTERING_WORLD")
 ev:RegisterEvent("BAG_UPDATE_DELAYED")
 ev:RegisterEvent("PLAYER_REGEN_DISABLED")
+ev:RegisterEvent("BAG_UPDATE_COOLDOWN")
+ev:RegisterEvent("SPELL_UPDATE_COOLDOWN")
 pcall(ev.RegisterUnitEvent, ev, "UNIT_SPELLCAST_SUCCEEDED", "player")
 pcall(ev.RegisterUnitEvent, ev, "UNIT_AURA", "player")
 ev:SetScript("OnEvent", function(_, event, a1)
@@ -657,6 +682,8 @@ ev:SetScript("OnEvent", function(_, event, a1)
         if a1 == "player" and not InCombatLockdown() then
             F.RefreshCons(true)
         end
+    elseif event == "BAG_UPDATE_COOLDOWN" or event == "SPELL_UPDATE_COOLDOWN" then
+        if NS.RefreshConsRow then NS.RefreshConsRow() end
     elseif event == "PLAYER_REGEN_DISABLED" then
         if picker then picker:Hide() end
     end
