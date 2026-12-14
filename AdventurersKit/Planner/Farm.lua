@@ -763,11 +763,21 @@ function F.PanelLines(t, fd)
     else
         out[#out + 1] = ico("Interface\\Icons\\INV_Misc_Coin_02") .. "|cff777777" .. L["Items (AH): needs Auctionator, TSM or Auctioneer"] .. "|r"
     end
-    -- consumables beallitva: tiszta haszon sor (loot ertek - elhasznalt consumables)
+    -- consumables beallitva: 1) mennyit hasznaltal es mennyibe kerult (piros, ha > 0), 2) tiszta haszon:
+    -- osszeg, utana az ora rata (mint az XP sor). AH addonnal az AH-s netto, hoverre mindketto.
     if F.ConsList and #F.ConsList() > 0 then
-        out[#out + 1] = ico("Interface\\Icons\\INV_Potion_93") .. lab(L["Net"]) .. F.FormatMoney(t.profit)
-            .. dim((L["consumables -%s"]):format(Short(t.consCost)))
-            .. (t.profitH and dim(Short(t.profitH) .. L["/h"]) or "")
+        local used = 0
+        for _, c in ipairs(t.cons.list or {}) do used = used + (c.used or 0) end
+        local cost = t.consCost or 0
+        out[#out + 1] = ico("Interface\\Icons\\INV_Potion_93") .. lab(L["Consumables"])
+            .. (L["%d used"]):format(used) .. "  "
+            .. (cost > 0 and ("|cffff4444-" .. Short(cost) .. "|r") or ("|cff" .. HEX.DIM .. Short(0) .. "|r"))
+        local ah = t.profitAH ~= nil
+        local v, vh = ah and t.profitAH or t.profitV, ah and t.profitAHH or t.profitVH
+        local val = Short(v)
+        if v < 0 then val = "|cffff4444" .. val .. "|r" end
+        out[#out + 1] = ico("Interface\\Icons\\INV_Misc_Coin_17") .. lab(ah and L["Net (AH)"] or L["Net (vendor all)"])
+            .. val .. (vh and dim(Short(vh) .. L["/h"]) or "")
     end
     return out
 end
@@ -1047,6 +1057,42 @@ local function XPTooltip(owner, t, anchor)
 end
 F.XPTooltip = XPTooltip
 
+-- A Net sor hovere: mindket tiszta haszon (osszeg | ora rata) es az elhasznalt consumables
+function F.NetTooltip(owner, t, anchor)
+    t = t or F.Totals()
+    if not t then return end
+    local tt = NS.TT.Begin(owner, anchor or "ANCHOR_LEFT", L["Net profit"], F.FormatTime(t.elapsed))
+    local h = t.elapsed >= 60 and (t.elapsed / 3600) or nil
+    local function rate(v) return Col(C_RATE, (h and F.FormatMoney(v / h) or "-")) end
+    local rows = { { L["Total"], L["/h"] } }
+    local labels, colors = {}, {}
+    local function add(label, v, color)
+        rows[#rows + 1] = { F.FormatMoney(v), rate(v) }
+        labels[#labels + 1], colors[#colors + 1] = label, color
+    end
+    add(L["Looted gold"], t.money)
+    if t.profitAH then add(L["Items (AH)"], t.best) end
+    add(L["Items (vendor)"], t.vendor)
+    add(L["Consumables"], -(t.consCost or 0), (t.consCost or 0) > 0 and Tip.BAD or nil)
+    if t.profitAH then add(L["Net (sell on AH)"], t.profitAH, t.profitAH >= 0 and Tip.GOOD or Tip.BAD) end
+    add(L["Net (vendor all)"], t.profitV, t.profitV >= 0 and Tip.GOOD or Tip.BAD)
+    local right = F.TwoCols(rows)
+    Section(tt, L["Total and per hour"], true)
+    tt:AddDoubleLine(" ", right[1], 1, 1, 1, Tip.DIM[1], Tip.DIM[2], Tip.DIM[3])
+    for i, label in ipairs(labels) do Tip.Row(tt, label, right[i + 1], colors[i]) end
+    local list = t.cons and t.cons.list or {}
+    if #list > 0 then
+        Section(tt, L["Consumables used"])
+        for _, c in ipairs(list) do
+            Row(tt, c.link .. " x" .. c.used, c.used > 0 and F.FormatMoney(c.cost) or Col(C_RATE, "-"))
+        end
+    end
+    Tip.Gap(tt)
+    Note(tt, L["Net = looted gold + items - consumables. Net (vendor all) is the safe number: what you get if you vendor every item."])
+    if not h then Note(tt, L["Per hour values come after the first minute."]) end
+    NS.TT.Finish(tt)
+end
+
 -- Sorok (sajat keszlet a panelen)
 local rows = {}
 local function TopItemsTooltip(owner)
@@ -1094,7 +1140,10 @@ local function GetRow(panel, i)
     r.text:SetWordWrap(false)
     if S then S.RowHighlight(r) end
     -- az elso harom sor (XP, szint, kill) az XP bontast mutatja, a tobbi (arany, itemek) az aranyat
-    r:SetScript("OnEnter", function(self) if i <= 3 then XPTooltip(self) else TopItemsTooltip(self) end end)
+    -- 1-3: XP bontas; 4-6: arany / top itemek; 7-8 (consumables, Net): tiszta haszon
+    r:SetScript("OnEnter", function(self)
+        if i <= 3 then XPTooltip(self) elseif i >= 7 then F.NetTooltip(self) else TopItemsTooltip(self) end
+    end)
     r:SetScript("OnLeave", function() GameTooltip:Hide() end)
     rows[i] = r
     return r

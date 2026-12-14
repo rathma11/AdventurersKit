@@ -2338,7 +2338,7 @@ test("farm session: per mob, pulls, loot attribution, consumables, net", functio
     eq(b1:GetAttribute("macrotext1"), "/use item:13452", "uses the item")
     eq(b1.state, "missing", "elixir buff missing")
     eq(b2.state, "unknown", "the potion's buff is not known")
-    eq(#F.PanelLines(F.Totals(), rawget(c, "farm")), 7, "a Net row with consumables")
+    eq(#F.PanelLines(F.Totals(), rawget(c, "farm")), 8, "consumables and Net rows")
 
     -- the elixir is used: one less in the bags, the buff is on
     W.items[13452] = 4
@@ -2422,6 +2422,17 @@ test("farm session: per mob, pulls, loot attribution, consumables, net", functio
     eq(t.loot, 8000 + t.best, "loot value with an auction addon: AH price")
     eq(t.profitV, 8000 + t.vendor - t.consCost, "net if vendored = gold + vendor value - consumables")
     eq(t.profitAH, 8000 + t.best - t.consCost, "net if sold on the AH")
+    -- live panel: a consumables row (uses, cost in red) and a Net row (total first, then /h)
+    local pl = F.PanelLines(t, fd)
+    check(contains(pl[7], "Consumables:") and contains(pl[7], "3 used") and contains(pl[7], "|cffff4444-35"), "consumables row: uses and cost in red, got " .. tostring(pl[7]))
+    check(contains(pl[8], "Net (AH):") and not contains(pl[8], "consumables"), "Net row: the AH net, got " .. tostring(pl[8]))
+    check(pl[8]:find("Net %(AH%):|r [^|]") ~= nil, "Net row: the total right after the label")
+    F.NetTooltip(UIParent, t)
+    local ntip = table.concat(GameTooltip.__lines or {}, "\n")
+    for _, want in ipairs({ "Net profit", "Total and per hour", "Net (sell on AH)", "Net (vendor all)", "Consumables used", "Mongoose" }) do
+        check(contains(ntip, want), "net tooltip: " .. want)
+    end
+    GameTooltip:Hide()
 
     -- reload: everything is in the saved session table
     W.Fire("PLAYER_LOGOUT")
