@@ -824,19 +824,17 @@ function F.UpdatePauseButton(panel, fd)
     pauseBtn.bar2:SetShown(not paused)
     pauseBtn.play:SetShown(paused and true or false)
     pauseBtn.state = paused and "resume" or "pause"
-    pauseBtn:ClearAllPoints()
-    if panel.nextBtn then
-        pauseBtn:SetPoint("LEFT", panel.nextBtn, "RIGHT", 4, 0)
-    else
-        pauseBtn:SetPoint("LEFT", panel.title, "RIGHT", 6, 0)
-    end
     pauseBtn:Show()
     F.UpdateStopButton(panel)
 end
 
 -- Stop gomb a szunet gomb utan: ugyanakkora lapos gomb, piros negyzet (a "■" sincs a betukeszletben).
--- Ugyanaz, mint az ora gomb / /ak farm stop (F.Stop: chat osszegzes + osszegzo ablak). Csak a farm
+-- Ugyanaz, mint az ora gomb / /ak farm stop (F.Stop: osszegzo ablak). Csak a farm
 -- nezetben latszik, az pedig csak futo (vagy szunetelo) sessionnel van; quest modban rejtve.
+-- a session gombok es a lapozo nyilak kozti res (kozepen vekony elvalaszto); a farm cim ennyivel +
+-- a ket gombbal rovidebb (UI\Panel.lua: F.HDR_CTRL_W)
+F.HDR_GAP = 14
+F.HDR_CTRL_W = 18 + 2 + 18 + F.HDR_GAP
 local stopBtn
 function F.UpdateStopButton(panel)
     if not (panel and S and pauseBtn) then return end
@@ -849,14 +847,34 @@ function F.UpdateStopButton(panel)
         stopBtn:SetScript("OnClick", function() NS.Loud(F.Stop) end)
         stopBtn:SetScript("OnEnter", function(self)
             NS.Style.Tip.Simple(self, "ANCHOR_BOTTOMLEFT", L["Stop farm session"],
-                L["Ends the farm session: the summary goes to the chat and the summary window opens. Same as the clock button or /ak farm stop."])
+                L["Ends the farm session: the summary window opens. Same as the clock button or /ak farm stop."])
         end)
         stopBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
         F.stopBtn = stopBtn
     end
+    -- Cimsor sorrend (jobbrol): [lapozo nyilak] | elvalaszto | [stop] [szunet]. A nyilak a helyukon
+    -- maradnak (mint quest modban); a session gombok toluk balra, kulon csoportban, hogy ne keverjek
+    -- ossze oket (hasonlo kis gombok). Sima gombok (nem secure): harcban is athelyezhetok.
+    if not F.hdrSep then
+        F.hdrSep = panel:CreateTexture(nil, "ARTWORK")
+        F.hdrSep:SetColorTexture(S.GOLD[1], S.GOLD[2], S.GOLD[3], 0.35)
+        F.hdrSep:SetSize(1, 14)
+    end
+    local sep = F.hdrSep
+    sep:ClearAllPoints()
     stopBtn:ClearAllPoints()
-    stopBtn:SetPoint("LEFT", pauseBtn, "RIGHT", 2, 0)
-    stopBtn:SetShown(F.IsRunning() and true or false)
+    pauseBtn:ClearAllPoints()
+    if panel.prevBtn then
+        sep:SetPoint("RIGHT", panel.prevBtn, "LEFT", -F.HDR_GAP / 2, 0)
+        stopBtn:SetPoint("RIGHT", panel.prevBtn, "LEFT", -F.HDR_GAP, 0)
+    else
+        sep:SetPoint("LEFT", panel.title, "RIGHT", 6, 0)
+        stopBtn:SetPoint("LEFT", panel.title, "RIGHT", 6 + 22, 0)
+    end
+    pauseBtn:SetPoint("RIGHT", stopBtn, "LEFT", -2, 0)
+    local on = F.IsRunning() and true or false
+    stopBtn:SetShown(on)
+    sep:SetShown(on)
 end
 
 -- Statisztika dobozok: ido / XP per ora / arany + ertek per ora; csik: XP a szintig
@@ -1180,6 +1198,7 @@ function F.HidePanelRows()
     -- quest modban: nincs szunet gomb, az ido doboz cimkeje a szokasos szinu
     if pauseBtn then pauseBtn:Hide() end
     if stopBtn then stopBtn:Hide() end
+    if F.hdrSep then F.hdrSep:Hide() end
     local b1 = NS.panel and NS.panel.statBoxes and NS.panel.statBoxes[1]
     if b1 and S then b1.label:SetTextColor(S.SECTION[1], S.SECTION[2], S.SECTION[3]) end
 end

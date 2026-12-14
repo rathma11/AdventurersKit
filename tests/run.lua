@@ -545,6 +545,14 @@ test("panel header: arrows keep their size and place", function()
         if pb then
             eq(pb:GetWidth(), panel.nextBtn:GetWidth(), "pause button as wide as the arrows")
             eq(pb:GetHeight(), panel.nextBtn:GetHeight(), "pause button as tall as the arrows")
+            -- session controls left of the page arrows, in their own group: [pause][stop] | [prev][next]
+            local sb, sep = NS.Farm.stopBtn, NS.Farm.hdrSep
+            local sp, pp = (sb.__pts or {})[1] or {}, (pb.__pts or {})[1] or {}
+            check(sp[1] == "RIGHT" and sp[2] == panel.prevBtn and sp[3] == "LEFT" and sp[4] <= -10,
+                "stop button left of the arrows with a gap")
+            check(pp[1] == "RIGHT" and pp[2] == sb and pp[3] == "LEFT", "pause button left of the stop button")
+            check(sep and sep:IsShown(), "a divider between the session controls and the arrows")
+            check(panel.title:GetWidth() < titleW, "farm title ends before the session controls")
         end
         SlashCmdList.QUESTFOCUS("farm stop")
     end

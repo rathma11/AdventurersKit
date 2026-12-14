@@ -979,8 +979,9 @@ local function Panel_Update()
         panel.title:SetPoint("TOPLEFT", iconFrame, "TOPRIGHT", 8, -1)
         panel.title:SetText(L["Farm session"])
         PlaceHeaderButtons()
-        -- a nyilak (+ a szunet gomb a terkep helyen) fix helyen, a cim elottuk vegodik le
-        panel.title:SetWidth(PW() - 49 - HDR_RIGHT - HDR_SLOT_W - 6)
+        -- a nyilak fix helyen (mint quest modban), toluk balra a szunet + stop gomb (res + elvalaszto):
+        -- a cim mindezek elott vegodik le (Planner\Farm.lua: F.HDR_CTRL_W)
+        panel.title:SetWidth(PW() - 49 - HDR_RIGHT - HDR_SLOT_W - (F.HDR_CTRL_W or 0) - 6)
         local y = PanelChrome("farm", L["FARM SESSION"])
         F.UpdatePanelStats(panel)
         local rh = RowH()
