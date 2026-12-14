@@ -630,6 +630,66 @@ test("ping modes", function()
     QuestFocusDB.pingMode = nil
 end)
 
+-- Layer swap groups: the question waits PING_ASK_DELAY seconds and is dropped if the player left
+-- the group by then; the next real group still asks.
+test("ping ask: skipped for a quick layer-swap group, asked in a real one", function()
+    local f = NS.PingAskFrame
+    local delay = NS.PING_ASK_DELAY
+    if not check(f and delay, "ping ask frame and delay exported") then return end
+    QuestFocusDB.pingMode, QuestFocusDB.noPing, QuestFocusDB.pingAnswer = "ask", nil, nil
+    W.inGroup = false
+    W.Fire("GROUP_ROSTER_UPDATE")
+    f:Hide()
+    -- layer swap: join, leave after a few seconds
+    W.inGroup, W.groupSize = true, 2
+    W.Fire("GROUP_ROSTER_UPDATE")
+    check(not f:IsShown(), "no question right after joining")
+    W.Advance(4)
+    W.inGroup = false
+    W.Fire("GROUP_ROSTER_UPDATE")
+    W.Advance(delay + 5)
+    check(not f:IsShown(), "layer swap: no question after leaving")
+    eq(NS.pingSession, nil, "layer swap: no answer stored")
+    -- real group: still in it after the delay -> asks
+    W.inGroup, W.groupSize = true, 3
+    W.Fire("GROUP_ROSTER_UPDATE")
+    W.Advance(delay - 2)
+    check(not f:IsShown(), "real group: not yet")
+    W.Advance(3)
+    check(f:IsShown(), "real group: asks after the delay")
+    f:Hide()
+    -- leave and rejoin quickly: only the new join's timer counts
+    W.inGroup = false
+    W.Fire("GROUP_ROSTER_UPDATE")
+    W.inGroup = true
+    W.Fire("GROUP_ROSTER_UPDATE")
+    W.Advance(delay - 5)
+    W.inGroup = false
+    W.Fire("GROUP_ROSTER_UPDATE")
+    W.inGroup = true
+    W.Fire("GROUP_ROSTER_UPDATE")
+    W.Advance(6)
+    check(not f:IsShown(), "rejoin: old timer does not ask")
+    W.Advance(delay)
+    check(f:IsShown(), "rejoin: asks on the new join's timer")
+    f:Hide()
+    -- in combat when the delay ends: asks after combat
+    W.inGroup = false
+    W.Fire("GROUP_ROSTER_UPDATE")
+    W.inGroup = true
+    W.Fire("GROUP_ROSTER_UPDATE")
+    W.inCombat = true
+    W.Advance(delay + 1)
+    check(not f:IsShown(), "combat: waits")
+    W.inCombat = false
+    W.Fire("PLAYER_REGEN_ENABLED")
+    check(f:IsShown(), "combat over: asks")
+    f:Hide()
+    W.inGroup = false
+    W.Fire("GROUP_ROSTER_UPDATE")
+    QuestFocusDB.pingMode = nil
+end)
+
 -- Entering a dungeon: no prompt at all (the dungeon mode offer is gone) and zone focus neither
 -- asks nor switches inside an instance; a zone question still open from outside is closed.
 test("dungeon entry: no prompt, no zone focus switch inside an instance", function()

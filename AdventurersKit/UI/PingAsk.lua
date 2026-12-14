@@ -126,7 +126,20 @@ NS.PingAskFrame = f -- tesztekhez / debughoz
 
 
 -- Csapatba lepes figyelese
+-- Layer valtas (layer swap / layer hop): csak egy gyors meghivas, hogy masik layerre kerulj,
+-- utana par masodpercen belul kilepsz. Ilyenkor ne ugorjon fel a kerdes: csak ASK_DELAY
+-- masodperccel a belepes utan kerdez, es csak ha meg mindig csapatban vagy (es nincs valasz).
+-- Ha kozben kileptel, a kerdes elmarad; a kovetkezo (valodi) csapatnal ujra kerdez.
+local ASK_DELAY = 15
+NS.PING_ASK_DELAY = ASK_DELAY -- tesztekhez
 local wasInGroup, pendingAsk = false, false
+local joinSeq = 0 -- minden be- / kilepeskor no: a regi kesleltetett kerdes elavul
+
+local function TryAsk()
+    if not (IsInGroup and IsInGroup()) then return end
+    if NS.PingMode() ~= "ask" or NS.pingSession ~= nil then return end
+    if InCombatLockdown() then pendingAsk = true else ShowAsk() end
+end
 local ev = CreateFrame("Frame")
 ev:RegisterEvent("GROUP_ROSTER_UPDATE")
 ev:RegisterEvent("PLAYER_ENTERING_WORLD")
@@ -143,11 +156,17 @@ ev:SetScript("OnEvent", function(_, event)
         if event == "PLAYER_ENTERING_WORLD" and NS.pingSession == nil and QuestFocusDB.pingAnswer ~= nil then
             NS.pingSession = QuestFocusDB.pingAnswer
         end
+        joinSeq = joinSeq + 1
         if NS.PingMode() == "ask" and NS.pingSession == nil then
-            if InCombatLockdown() then pendingAsk = true else ShowAsk() end
+            local seq = joinSeq
+            C_Timer.After(ASK_DELAY, function()
+                if seq == joinSeq then TryAsk() end
+            end)
         end
         RefreshMacro()
     elseif not inGroup and wasInGroup then
+        joinSeq = joinSeq + 1 -- a fuggo kesleltetett kerdes elmarad (layer valtas)
+        pendingAsk = false
         NS.pingSession = nil -- kovetkezo csapatnal ujra kerdez
         QuestFocusDB.pingAnswer = nil
         f:Hide()
