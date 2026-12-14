@@ -470,6 +470,21 @@ end
 
 local pendingLayout = false
 
+-- Levalasztja a savot a panelrol (UIParent ala, ugyanarra a helyre). A secure gombok miatt a sav
+-- vedett: amig a panelhoz horgonyzott (rejtve is!), harcban a panel sem meretezheto / mozgathato,
+-- es a lapozas (nyilak) felig rendezi at a panelt. Ezert rejteskor es harc elott mindig levalasztjuk.
+local function Park()
+    if not strip then return end
+    local l, t = strip:GetLeft(), strip:GetTop()
+    strip:ClearAllPoints()
+    if l and t then
+        strip:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", l, t)
+    else
+        strip:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
+    end
+end
+F.ConsPark = Park
+
 -- a farm nezet sorai utan (Farm.lua: DrawPanel); harcban csak a helyet foglalja
 function F.DrawCons(panel, y, w)
     local s = Strip()
@@ -521,6 +536,7 @@ function F.HideCons()
         return
     end
     strip:Hide()
+    Park()
 end
 
 -- szovegek / szinek (harcban is): ido, darab, hianyzo buff piros
@@ -582,19 +598,13 @@ ev:SetScript("OnEvent", function(_, event, a1)
             if learning then CheckLearn() end
         end
     elseif event == "PLAYER_REGEN_DISABLED" then
-        -- meg nincs lockdown: levalasztjuk a panelrol, ugyanott marad a kepernyon
-        if strip and strip:IsShown() then
-            local l, t = strip:GetLeft(), strip:GetTop()
-            if l and t then
-                strip:ClearAllPoints()
-                strip:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", l, t)
-            end
-        end
+        -- meg nincs lockdown: levalasztjuk a panelrol (rejtve is), ugyanott marad a kepernyon
+        Park()
         if picker then picker:Hide() end
     elseif event == "PLAYER_REGEN_ENABLED" then
         if pendingLayout then
             pendingLayout = false
-            if F.Viewing() then Relayout() elseif strip then strip:SetAlpha(1); strip:Hide() end
+            if F.Viewing() then Relayout() elseif strip then strip:SetAlpha(1); strip:Hide(); Park() end
         elseif strip and strip:IsShown() and F.Viewing() then
             Relayout() -- vissza a panelra
         end

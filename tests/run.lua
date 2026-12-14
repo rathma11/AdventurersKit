@@ -2439,6 +2439,46 @@ test("farm session: consumable buff learned on first use", function()
     W.items, W.player.auras = nil, {}
 end)
 
+-- The consumable strip holds secure buttons: anchored to the panel (even hidden) it makes the panel
+-- protected in combat, so paging with the arrows in combat couldn't resize it (squashed layout).
+-- It may hang on the panel only while it shows there out of combat.
+test("farm session: consumable strip never pins the panel in combat", function()
+    local F = NS.Farm
+    local c = NS.CharDB()
+    rawset(c, "farmCons", nil)
+    W.items = { [9999] = 3 }
+    local function onPanel(f)
+        for _, p in ipairs(f.__pts or {}) do if p[2] == NS.panel then return true end end
+        return false
+    end
+    F.ConsAdd(9999)
+    SlashCmdList.QUESTFOCUS("farm start")
+    local s = F.consStrip
+    if not check(s and s:IsShown(), "strip shown in the farm view") then return end
+    check(onPanel(s), "out of combat it follows the panel")
+    F.SetView(false) -- next arrow: quest view
+    check(not s:IsShown(), "hidden in the quest view")
+    check(not onPanel(s), "hidden strip let go of the panel")
+    W.Fire("PLAYER_REGEN_DISABLED"); W.inCombat = true
+    F.SetView(true) -- back arrow in combat
+    check(not onPanel(s), "in combat: still not on the panel")
+    F.SetView(false)
+    check(not onPanel(s), "paging again in combat")
+    W.inCombat = false; W.Fire("PLAYER_REGEN_ENABLED")
+    F.SetView(true)
+    check(s:IsShown() and onPanel(s), "after combat: back on the panel")
+    W.Fire("PLAYER_REGEN_DISABLED"); W.inCombat = true
+    check(not onPanel(s), "shown strip detached when combat starts")
+    F.SetView(false)
+    eq(s:GetAlpha(), 0, "in combat it can't hide: transparent")
+    W.inCombat = false; W.Fire("PLAYER_REGEN_ENABLED")
+    check(not s:IsShown() and not onPanel(s), "after combat: hidden, off the panel")
+    SlashCmdList.QUESTFOCUS("farm stop")
+    F.SummaryFrame():Hide()
+    rawset(c, "farmCons", nil)
+    W.items = nil
+end)
+
 -- Pause button in the farm view's title row (same as /ak farm pause | resume): Pause <-> Resume, the
 -- time box says PAUSED and the timer stands; gone in quest mode / after stop.
 test("farm session: pause button", function()
