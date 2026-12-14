@@ -2323,11 +2323,7 @@ test("farm session: per mob, pulls, loot attribution, consumables, net", functio
     MerchantFrame:Hide()
     local before = #W.chat
     SlashCmdList.QUESTFOCUS("farm start")
-    local warned = false
-    for i = before + 1, #W.chat do
-        if contains(W.chat[i], "Farm consumables not active") and contains(W.chat[i], "Elixir of the Mongoose") then warned = true end
-    end
-    check(warned, "start: says the elixir's buff is not on")
+    eq(#W.chat, before, "start: nothing in chat (the missing buff shows on the icon)")
     local strip, b1, b2 = F.consStrip, rawget(_G, "AdventurersKitFarmConsBtn1"), rawget(_G, "AdventurersKitFarmConsBtn2")
     check(strip and strip:IsShown(), "consumables row shown in the farm view")
     if not check(b1 and b2, "an icon per consumable") then return end
@@ -2588,6 +2584,75 @@ test("farm session: summary window resizable", function()
     check(QuestFocusDB.farmSumSize == nil, "right click resets the size")
     eq(sf:GetWidth(), 400, "back to the default width")
     sf:Hide()
+end)
+
+-- Reuse guard: a consumable icon does not use the item again while its buff has N+ minutes left
+-- (Options, default 5, 0 = off), while you eat, or for a few seconds after a click. The secure button
+-- loses its "type1" out of combat; the icon is dimmed, a click says why.
+test("farm session: consumable reuse guard", function()
+    local F = NS.Farm
+    local c = NS.CharDB()
+    rawset(c, "farmCons", nil)
+    QuestFocusDB.farmConsGuard = nil
+    W.items = { [9999] = 5 }
+    W.player.auras = {}
+    QuestFocusDB.buffLearn = QuestFocusDB.buffLearn or {}
+    QuestFocusDB.buffLearnId = QuestFocusDB.buffLearnId or {}
+    QuestFocusDB.buffLearn[9999], QuestFocusDB.buffLearnId[9999] = "Well Fed", 24799
+    F.ConsAdd(9999)
+    local before = #W.chat
+    SlashCmdList.QUESTFOCUS("farm start")
+    eq(#W.chat, before, "start: nothing in chat")
+    local b = rawget(_G, "AdventurersKitFarmConsBtn1")
+    if not check(b and b.itemId == 9999, "food icon") then return end
+    eq(F.ConsGuardMin(), 5, "default: 5 minutes")
+    local function refresh() F.ConsReadAuras(); F.RefreshCons() end
+    refresh()
+    eq(b:GetAttribute("type1"), "macro", "buff missing: a click uses it")
+    W.player.auras = { { name = "Well Fed", spellId = 24799, expires = W.time + 1800, duration = 1800 } }
+    refresh()
+    check(b.blocked, "Well Fed for 30 min: blocked")
+    eq(b:GetAttribute("type1"), nil, "blocked: the secure click does nothing")
+    eq(b.icon:GetAlpha(), 0.45, "blocked icon is dimmed")
+    before = #W.chat
+    W.FireScript(b, "PostClick", "LeftButton")
+    check(contains(table.concat(W.chat, "\n", before + 1), "still active (30m left)"), "a click says why")
+    W.FireScript(b, "OnEnter")
+    check(contains(table.concat(GameTooltip.__lines or {}, "\n"), "Still active for more than 5 min"), "tooltip says why")
+    GameTooltip:Hide()
+    W.player.auras = { { name = "Well Fed", spellId = 24799, expires = W.time + 200, duration = 1800 } }
+    refresh()
+    check(not b.blocked and b:GetAttribute("type1") == "macro", "under 5 min left: usable again")
+    eq(b.icon:GetAlpha(), 1, "full icon again")
+    W.player.auras = { { name = "Food", spellId = 433, expires = W.time + 20, duration = 30 } }
+    refresh()
+    check(b.blocked and b.blockWhy == "eating", "eating: no second food")
+    W.player.auras = {}
+    refresh()
+    check(not b.blocked, "done eating, no buff: usable")
+    W.FireScript(b, "PostClick", "LeftButton")
+    check(b.blocked and b.blockWhy == "used" and b:GetAttribute("type1") == nil, "right after a use: blocked for a moment")
+    W.Advance(4, 1)
+    refresh()
+    check(not b.blocked and b:GetAttribute("type1") == "macro", "a few seconds later: usable")
+    QuestFocusDB.farmConsGuard = 0
+    W.player.auras = { { name = "Well Fed", spellId = 24799, expires = W.time + 1800, duration = 1800 } }
+    refresh()
+    check(not b.blocked and b:GetAttribute("type1") == "macro", "guard off (0): always usable")
+    -- in combat the attributes stay as they were; after combat they follow the buff
+    QuestFocusDB.farmConsGuard = 5
+    W.Fire("PLAYER_REGEN_DISABLED"); W.inCombat = true
+    F.RefreshCons()
+    eq(b:GetAttribute("type1"), "macro", "no attribute change in combat")
+    W.inCombat = false; W.Fire("PLAYER_REGEN_ENABLED")
+    refresh()
+    check(b.blocked and b:GetAttribute("type1") == nil, "after combat: blocked")
+    SlashCmdList.QUESTFOCUS("farm stop")
+    F.SummaryFrame():Hide()
+    rawset(c, "farmCons", nil)
+    QuestFocusDB.farmConsGuard = nil
+    QuestFocusDB.buffLearn[9999], QuestFocusDB.buffLearnId[9999] = nil, nil
+    W.items, W.player.auras = nil, {}
 end)
 
 -- Pause button in the farm view's title row (same as /ak farm pause | resume): Pause <-> Resume, the

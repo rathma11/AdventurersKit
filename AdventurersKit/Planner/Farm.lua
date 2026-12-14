@@ -1751,7 +1751,6 @@ function F.Start()
     F.ResetSamples()
     lastTick = GetTime()
     if QuestFocusDB then QuestFocusDB.hidePanel = false end
-    NS.Print(L["Farm session started. Click the stop button in its window (or the clock button, or /ak farm) to stop it."])
     EnsureTicker()
     UpdateButton()
     PanelUpdate()

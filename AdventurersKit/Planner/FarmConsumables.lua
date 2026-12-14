@@ -101,6 +101,52 @@ function F.ConsState(id)
 end
 
 ---------------------------------------------------------------------------
+-- Ujrahasznalas elleni vedelem: ha a buff meg legalabb N percig tart (Options: farmConsGuard,
+-- alap 5, 0 = ki), vagy kajanal eppen eszel ("Food" / "Food & Drink" aura, vagy Well Fed N percnel
+-- tobbel), az ikon kattintasa nem hasznalja el ujra. A gomb secure: harcon kivul vesszuk le / tesszuk
+-- vissza a "type1" attributumot (harcban a harc elotti allapot marad, harc utan frissul).
+---------------------------------------------------------------------------
+local EATING = { ["Food"] = true, ["Food & Drink"] = true, ["Drink"] = true }
+local justUsed = {} -- id -> GetTime(): kattintas utan par mp-ig zarolva (az aura meg nem latszik)
+local JUST_USED = 3
+
+function F.ConsGuardMin()
+    local v = QuestFocusDB and tonumber(QuestFocusDB.farmConsGuard)
+    if v == nil then return 5 end
+    return math.max(0, math.min(120, math.floor(v)))
+end
+
+-- zarolva? -> true, ok ("active" / "eating" / "used"), hatralevo mp
+function F.ConsGuard(id)
+    local n = F.ConsGuardMin()
+    if n <= 0 or not id then return false end
+    if justUsed[id] and GetTime() - justUsed[id] < JUST_USED then return true, "used", nil end
+    local _, _, spell, _, subID = BuffOf(id)
+    local st, left = F.ConsState(id)
+    if st == "active" and left and left >= n * 60 then return true, "active", left end
+    if subID == 5 then
+        -- kaja: eves kozben (ne egyen meg egyet), vagy Well Fed meg sokaig (meg nem tanult kaja)
+        for name, a in pairs(auraByName) do
+            local eat = EATING[name] or (spell and name == spell and a.duration > 0 and a.duration <= 60)
+            local l = (a.expires or 0) > 0 and (a.expires - GetTime()) or math.huge
+            if eat and l > 0 then return true, "eating", l end
+            if name == "Well Fed" and l >= n * 60 then return true, "active", l end
+        end
+    end
+    return false
+end
+
+-- harcon kivul: a gombok attributuma a zarolas szerint (zarolva: nincs "type1", a kattintas semmit sem tesz)
+local function ApplyGuard(b)
+    if InCombatLockdown() or not b.itemId then return end
+    local blocked, why, left = F.ConsGuard(b.itemId)
+    b.blocked, b.blockWhy, b.blockLeft = blocked, why, left
+    local want = (not blocked) and "macro" or nil
+    if b:GetAttribute("type1") ~= want then b:SetAttribute("type1", want) end
+end
+F.ConsApplyGuard = ApplyGuard
+
+---------------------------------------------------------------------------
 -- Buff tanulas: hasznalat utan az az uj, > 5 perces buff, ami az utobbi mp-ekben kerult rad
 -- (a Buffs modul tablaiba irjuk: ugyanaz az adat, igy a buff emlekezteto is tudja)
 ---------------------------------------------------------------------------
@@ -174,9 +220,8 @@ function F.ConsBaseline(fd)
             missing[#missing + 1] = link or ("item:" .. id)
         end
     end
-    if #missing > 0 then
-        NS.Print((L["Farm consumables not active: %s. Click their icons in the farm window to use them."]):format(table.concat(missing, ", ")))
-    end
+    -- nincs chat uzenet: a hianyzo buff az ikonsoron latszik (piros "off")
+    if #missing > 0 then NS.Debug("farm", "consumables not active: %s", NS.DebugPlain(table.concat(missing, ", "))) end
     return missing
 end
 
@@ -306,7 +351,13 @@ local function ConsTooltip(b)
     Tip.Row(GameTooltip, L["In bags"], SI.GetItemCount(id))
     Tip.Row(GameTooltip, L["Used this session"], (r and r.used or 0) .. "  " .. NS.FormatMoney((r and r.used or 0) * unit))
     Tip.Row(GameTooltip, L["Price each"], NS.FormatMoney(unit) .. (ah and "" or ("  |cff888888" .. L["vendor"] .. "|r")))
-    Tip.Hints(GameTooltip, L["Click: use it"], L["Right-click: remove from the farm consumables"])
+    if b.blocked then
+        Tip.Text(GameTooltip, b.blockWhy == "eating" and L["You are eating: a click does not use another one."]
+            or (L["Still active for more than %d min: a click does not use it again (Options > Route & progress)."]):format(F.ConsGuardMin()),
+            Tip.WARN)
+    end
+    Tip.Hints(GameTooltip, b.blocked and L["Click: nothing while it is active"] or L["Click: use it"],
+        L["Right-click: remove from the farm consumables"])
     GameTooltip:Show()
 end
 
@@ -328,9 +379,28 @@ local function Btn(i)
     b.time = strip:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     b.time:SetPoint("TOP", b, "BOTTOM", 0, -1)
     b:HookScript("PreClick", function(self, button)
-        if button ~= "RightButton" and self.itemId then StartLearn(self.itemId) end
+        if button ~= "RightButton" and self.itemId and not self.blocked then StartLearn(self.itemId) end
     end)
     b:HookScript("PostClick", function(self, button)
+        if button ~= "RightButton" and self.itemId then
+            if self.blocked then
+                -- zarolva: nem hasznalta; rovid visszajelzes (legfeljebb 2 mp-enkent)
+                local now = GetTime()
+                if not self.saidAt or now - self.saidAt > 2 then
+                    self.saidAt = now
+                    local _, link = SI.GetItemInfo(self.itemId)
+                    local msg = self.blockWhy == "eating" and L["%s: you are eating, not used again."]
+                        or self.blockWhy == "used" and L["%s: just used."]
+                        or L["%s: still active (%s left), not used again."]
+                    NS.Loud(NS.Print, msg:format(link or ("item:" .. self.itemId), FmtLeft(self.blockLeft or 0)))
+                end
+            elseif not InCombatLockdown() and F.ConsGuardMin() > 0 then
+                -- most hasznalta: par mp-ig zarolva, amig az aura (eves / buff) meg nem latszik
+                justUsed[self.itemId] = GetTime()
+                ApplyGuard(self)
+                C_Timer.After(JUST_USED + 0.2, function() F.RefreshCons() end)
+            end
+        end
         if InCombatLockdown() then return end
         if GetCursorInfo() then AddFromCursor() return end
         if button == "RightButton" and self.itemId and not self.removing then
@@ -554,9 +624,12 @@ function F.RefreshCons()
             local n = SI.GetItemCount(b.itemId)
             b.count:SetText(n)
             if n > 0 then b.count:SetTextColor(1, 1, 1) else b.count:SetTextColor(1, 0.3, 0.3) end
+            ApplyGuard(b) -- harcon kivul: zarolas (ujrahasznalas ellen) a buff ideje szerint
             local dimmed = st == "missing" or n == 0
             if b.icon.SetDesaturated then b.icon:SetDesaturated(dimmed) end
             if st == "missing" then b.icon:SetVertexColor(1, 0.45, 0.45) else b.icon:SetVertexColor(1, 1, 1) end
+            -- zarolva (meg sokaig tart / eszel): halvany ikon, az ido latszik
+            b.icon:SetAlpha(b.blocked and 0.45 or 1)
             if st == "active" then
                 local hex = left < 300 and S.HEX.WARN or S.HEX.GOOD
                 b.time:SetText("|cff" .. hex .. FmtLeft(left) .. "|r")

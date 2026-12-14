@@ -45,9 +45,17 @@ rt:Button(L["Reset kill pace"], 160,
 rt:Header(L["Farm session"])
 rt:Check(L["Summary window when a farm session stops"],
     L["Stopping a farm session (the clock button or /ak farm stop) opens a window with the duration, kills, XP, "]
-    .. L["levels, looted gold, item value and gold per hour. A one-line summary goes to chat either way."],
+    .. L["levels, looted gold, item value and gold per hour. Turned off: one short line in chat instead."],
     function() return not QuestFocusDB.noFarmSummary end,
     function(v) QuestFocusDB.noFarmSummary = not v or nil end)
+rt:Number(L["Don't reuse farm consumables while more than"],
+    L["Clicking a farm consumable icon does nothing while its buff has more than this many minutes left, "]
+    .. L["or while you are eating (food): no wasted flasks or food spam. 0 = off. Default 5."],
+    function() return NS.Farm and NS.Farm.ConsGuardMin and NS.Farm.ConsGuardMin() or 5 end,
+    function(v)
+        QuestFocusDB.farmConsGuard = math.max(0, math.min(120, math.floor(v)))
+        if NS.Farm and NS.Farm.RefreshCons then NS.Farm.RefreshCons() end
+    end, L["min"])
 pageRoute:HookScript("OnShow", function() rt:Refresh() end)
 
 ---------------------------------------------------------------------------
