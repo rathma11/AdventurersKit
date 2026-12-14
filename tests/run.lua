@@ -3972,6 +3972,93 @@ test("bags: highlight quest items in the bank; bank items in the list", function
     Q.quests[150] = nil
 end)
 
+-- Farm: next pull ping macro (Planner\FarmPull.lua). The cluster search is pure; the nameplate
+-- positions are faked through F.PullPos (the stub has no nameplate frames).
+test("farm pull ping: cluster, candidates, AKPull macro, footer, command", function()
+    local F = NS.Farm
+    local function P(u, x, y, name) return { unit = u, name = name or "Murloc", x = x, y = y } end
+    -- pure: 4 close + 1 far -> the middle one, 4 mobs
+    local pts = { P("np1", 0, 0), P("np2", 5, 0), P("np3", 2.5, 2), P("np4", 2.5, -2), P("np5", 100, 100, "Crab") }
+    local r = F.PullCluster(pts, 6, 3)
+    check(r, "a group of 4 is found")
+    eq(r and r.n, 4, "four mobs in the group")
+    check(r and (r.unit == "np3" or r.unit == "np4"), "the pick is the middle of the group: " .. tostring(r and r.unit))
+    eq(r and r.top, "Murloc", "the group's name")
+    eq(F.PullCluster(pts, 6, 5), nil, "no group of 5")
+    eq(F.PullCluster({ P("a", 0, 0), P("b", 50, 0), P("c", 100, 0) }, 6, 3), nil, "spread out mobs are not a group")
+    eq(F.PullCluster(pts, 6, 3, "np1").unit, "np1", "the previous pick stays while its group is about as big")
+    eq(F.PullCluster({}, 6, 3), nil, "nothing visible")
+
+    -- live: nameplates, farmed names, macro
+    QuestFocusDB.farmPull, QuestFocusDB.farmPullMin = nil, nil
+    W.macros.AKPull = nil
+    for i = #W.macroOrder, 1, -1 do if W.macroOrder[i] == "AKPull" then table.remove(W.macroOrder, i) end end
+    SlashCmdList.QUESTFOCUS("farm start")
+    local fd = rawget(NS.CharDB(), "farm")
+    local pos = {}
+    local realPos = F.PullPos
+    F.PullPos = function(u) local p = pos[u]; if p then return p[1], p[2], "screen" end end
+    W.units.nameplate1 = { name = "Murloc Forager", hostile = true }
+    W.units.nameplate2 = { name = "Murloc Forager", hostile = true }
+    W.units.nameplate4 = { name = "Murloc Forager", hostile = true }
+    W.units.nameplate5 = { name = "Murloc Forager", hostile = true, tapped = true }
+    W.units.nameplate6 = { name = "Murloc Forager", hostile = true, combat = true }
+    W.units.nameplate7 = { name = "Murloc Forager", hostile = true, dead = true }
+    W.units.nameplate8 = { name = "Stormwind Guard", hostile = false }
+    W.units.nameplate9 = { name = "Kobold Miner", hostile = true }
+    pos.nameplate1, pos.nameplate2, pos.nameplate4 = { 0.50, 0.50 }, { 0.53, 0.50 }, { 0.515, 0.53 }
+    pos.nameplate5, pos.nameplate6, pos.nameplate7 = { 0.51, 0.51 }, { 0.52, 0.51 }, { 0.51, 0.52 }
+    pos.nameplate8, pos.nameplate9 = { 0.52, 0.52 }, { 0.51, 0.505 }
+    -- before the first kill every attackable mob counts (the Kobold too)
+    local cands = F.PullCandidates(fd)
+    eq(#cands, 4, "no kills yet: living, untapped, idle, attackable mobs (tapped / fighting / dead / friendly left out)")
+    fd.mobs = { ["Murloc Forager"] = { n = 3, xp = 0, money = 0, items = {}, itemN = 0 } }
+    cands = F.PullCandidates(fd)
+    eq(#cands, 3, "after kills only the farmed kind")
+    F.PullUpdate()
+    local m = W.macros.AKPull
+    check(m, "the AKPull macro is created")
+    check(m and m.body:match("^/ping %[@nameplate[124],harm,nodead%] attack$"), "pings the group: " .. tostring(m and m.body))
+    check(contains(F.FooterText(), "AKPull: 3x Murloc Forager"), "farm footer: " .. tostring(F.FooterText()))
+    -- in combat the macro is not written
+    local body = m.body
+    W.inCombat = true
+    W.units.nameplate1, W.units.nameplate2 = nil, nil
+    F.PullUpdate()
+    eq(W.macros.AKPull.body, body, "in combat the macro stays")
+    W.inCombat = false
+    F.PullUpdate()
+    eq(W.macros.AKPull.body, "/run QuestFocusNS.FarmPullNone()", "no group in sight: a warning instead of a ping")
+    check(not contains(F.FooterText(), "AKPull"), "no group: the footer keeps the usual hint")
+    -- smaller groups allowed: 2
+    W.units.nameplate2 = { name = "Murloc Forager", hostile = true }
+    SlashCmdList.QUESTFOCUS("farm ping 2")
+    eq(QuestFocusDB.farmPullMin, 2, "/ak farm ping 2")
+    check(W.macros.AKPull.body:match("^/ping "), "a group of 2 pings: " .. W.macros.AKPull.body)
+    -- off: no more updates, normal footer
+    SlashCmdList.QUESTFOCUS("farm ping off")
+    eq(QuestFocusDB.farmPull, false, "/ak farm ping off")
+    W.units.nameplate4 = nil
+    F.PullUpdate()
+    check(W.macros.AKPull.body:match("^/ping "), "off: the macro is not rewritten")
+    check(not contains(F.FooterText(), "AKPull"), "off: the footer has the usual hint")
+    SlashCmdList.QUESTFOCUS("farm ping on")
+    eq(QuestFocusDB.farmPull, nil, "/ak farm ping on")
+    -- a secret name is left out without an error
+    local realSecret = NS.IsSecret
+    W.units.nameplate1 = { name = "SECRET", hostile = true }
+    NS.IsSecret = function(v) return v == "SECRET" or realSecret(v) end
+    local ok = pcall(F.PullCandidates, fd)
+    check(ok, "secret names don't error")
+    NS.IsSecret = realSecret
+    -- cleanup
+    F.PullPos = realPos
+    for i = 1, 9 do W.units["nameplate" .. i] = nil end
+    QuestFocusDB.farmPull, QuestFocusDB.farmPullMin = nil, nil
+    SlashCmdList.QUESTFOCUS("farm stop")
+    F.PullUpdate()
+end)
+
 ---------------------------------------------------------------------------
 -- Report
 ---------------------------------------------------------------------------

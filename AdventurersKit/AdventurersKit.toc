@@ -48,6 +48,7 @@ Planner\Suggestions.lua
 Planner\QuestNav.lua
 Planner\Farm.lua
 Planner\FarmConsumables.lua
+Planner\FarmPull.lua
 Planner\AuctionQuest.lua
 Planner\Events.lua
 Planner\Options.lua

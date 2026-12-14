@@ -910,6 +910,9 @@ end
 function F.FooterText()
     local fd = DB()
     if fd and fd.paused then return L["Paused: the timer stands. Click the play button (or /ak farm resume)."] end
+    -- a kovetkezo pull ping makro allapota (Planner\FarmPull.lua)
+    local pull = F.PullStatus and F.PullStatus()
+    if pull then return pull end
     return L["Hover a row: top items. Stop: the stop button (or the clock button)."]
 end
 
@@ -1797,6 +1800,9 @@ NS.FarmToggle = function() NS.Loud(F.Toggle) end
 -- /ak farm [start | stop | pause | resume | reset | show]
 function F.Command(arg)
     arg = (arg or ""):lower()
+    -- /ak farm ping [on | off | N]: a kovetkezo pull ping makro (Planner\FarmPull.lua)
+    local pingArg = arg:match("^ping%s*(.*)$")
+    if pingArg and F.PullCommand then return F.PullCommand(pingArg) end
     if arg == "" then F.Toggle()
     elseif arg == "start" then
         if F.IsRunning() then NS.Print(L["A farm session is already running (/ak farm reset starts over)."]) else F.Start() end
@@ -1809,7 +1815,7 @@ function F.Command(arg)
         if F.IsRunning() then Accumulate() PrintSummary() end
         F.Start()
     else
-        NS.Print(L["  /ak farm - start / stop a farm session; /ak farm pause | resume | reset | show"])
+        NS.Print(L["  /ak farm - start / stop a farm session; /ak farm pause | resume | reset | show | ping"])
     end
 end
 NS.FarmCommand = F.Command

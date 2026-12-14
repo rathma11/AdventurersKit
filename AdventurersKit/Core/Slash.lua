@@ -83,7 +83,7 @@ local function SlashHandler(msg)
         if NS.ToggleDungeonList then NS.ToggleDungeonList() end
     elseif msg == "farm" or msg:match("^farm%s") then
         -- Planner\Farm.lua: /ak farm (start / stop), /ak farm pause | resume | reset
-        if NS.FarmCommand then NS.FarmCommand(msg:match("^farm%s+(%S+)")) end
+        if NS.FarmCommand then NS.FarmCommand(msg:match("^farm%s+(.-)%s*$")) end
     elseif msg == "export" then
         if NS.OpenShareSettings then NS.OpenShareSettings("export") end
     elseif msg == "import" then
@@ -187,7 +187,7 @@ local function SlashHandler(msg)
         Print(L["  /ak clear - clear selection + marker"])
         Print(L["  /ak city - open / close the city list (also outside towns)"])
         Print(L["  /ak dungeon - dungeons for your level and their quests"])
-        Print(L["  /ak farm - start / stop a farm session; /ak farm pause | resume | reset | show"])
+        Print(L["  /ak farm - start / stop a farm session; /ak farm pause | resume | reset | show | ping"])
         Print(L["  /ak chat - toggle chat messages; /ak notes - release notes"])
         Print(L["  /ak selftest - quick self test (Questie data, macro, settings, tables)"])
     end
