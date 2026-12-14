@@ -283,6 +283,7 @@ end
 -- lista valtozas: a buff emlekezteto sora es a farm panel (Consumables / Net sorok) ujra
 local function Relayout()
     if NS.RebuildBuffBar then NS.RebuildBuffBar() end
+    if F.ConsDrawPicker then F.ConsDrawPicker() end
     if NS.Panel_Update then NS.Panel_Update() end
 end
 
@@ -509,65 +510,117 @@ function F.ConsBagCandidates()
     return out
 end
 
+-- Valaszto (kapcsolo lista): felul "Added" = a listad (pipa, kattintas = torles), alatta "In your bags"
+-- = a taskaban levo, meg nem felvett consumables (kattintas = hozzaadas). Nyitva marad, minden
+-- kattintasra ujrarajzolja magat. A buff emlekezteto "+" gombja es az Options > Buffs gombja nyitja.
 local pickBtns = {}
+local PICK_PER, PICK_STEP = 10, 26
+local function PickBtn(i)
+    local p = pickBtns[i]
+    if p then return p end
+    p = CreateFrame("Button", nil, picker)
+    p:SetSize(22, 22)
+    p.tex = p:CreateTexture(nil, "ARTWORK")
+    p.tex:SetAllPoints()
+    p.tex:SetTexCoord(S.TEXCOORD[1], S.TEXCOORD[2], S.TEXCOORD[3], S.TEXCOORD[4])
+    p.check = p:CreateTexture(nil, "OVERLAY")
+    p.check:SetTexture("Interface\\Buttons\\UI-CheckBox-Check")
+    p.check:SetSize(16, 16)
+    p.check:SetPoint("BOTTOMRIGHT", 4, -4)
+    p:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
+    p:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        pcall(GameTooltip.SetItemByID, GameTooltip, self.itemId)
+        S.Tip.Hints(GameTooltip, self.added and L["Click: remove from the consumables"] or L["Click: add to the consumables"])
+        GameTooltip:Show()
+    end)
+    p:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    p:SetScript("OnClick", function(self)
+        if InCombatLockdown() then return end
+        if self.added then F.ConsRemove(self.itemId) else F.ConsAdd(self.itemId) end
+        GameTooltip:Hide()
+        F.ConsDrawPicker()
+    end)
+    pickBtns[i] = p
+    return p
+end
+
+local function Head(key, text)
+    picker[key] = picker[key] or picker:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    local fs = picker[key]
+    fs:SetTextColor(S.SECTION[1], S.SECTION[2], S.SECTION[3])
+    fs:SetText(text)
+    return fs
+end
+
+-- a valaszto tartalma (nyitva: ujrarajzolas a lista / taska valtozasa utan)
+function F.ConsDrawPicker()
+    if not (picker and picker:IsShown()) then return end
+    for _, p in ipairs(pickBtns) do p:Hide() end
+    local y, i = -26, 0
+    local function grid(ids, added)
+        for k, id in ipairs(ids) do
+            i = i + 1
+            local p = PickBtn(i)
+            p.itemId, p.added = id, added
+            p.tex:SetTexture(SI.GetItemIcon(id) or "Interface\\Icons\\INV_Misc_QuestionMark")
+            p.check:SetShown(added)
+            p:ClearAllPoints()
+            p:SetPoint("TOPLEFT", picker, "TOPLEFT", 12 + ((k - 1) % PICK_PER) * PICK_STEP, y - math.floor((k - 1) / PICK_PER) * PICK_STEP)
+            p:Show()
+        end
+        return math.max(1, math.ceil(#ids / PICK_PER)) * PICK_STEP
+    end
+    local list = List()
+    local h1 = Head("headAdded", (L["Added (%d/%d) - click to remove"]):format(#list, MAX))
+    h1:ClearAllPoints()
+    h1:SetPoint("TOPLEFT", 12, y)
+    y = y - 16
+    picker.none = picker.none or picker:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    picker.none:ClearAllPoints()
+    picker.none:SetPoint("TOPLEFT", 12, y - 4)
+    picker.none:SetText(L["None yet."])
+    picker.none:SetShown(#list == 0)
+    y = y - grid(list, true) - 6
+    local bag = {}
+    for k, id in ipairs(F.ConsBagCandidates()) do if k <= 40 then bag[#bag + 1] = id end end
+    local h2 = Head("headBags", L["In your bags - click to add"])
+    h2:ClearAllPoints()
+    h2:SetPoint("TOPLEFT", 12, y)
+    y = y - 16
+    picker.empty = picker.empty or picker:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    picker.empty:ClearAllPoints()
+    picker.empty:SetPoint("TOPLEFT", 12, y - 4)
+    picker.empty:SetText(L["No other consumables in your bags."])
+    picker.empty:SetShown(#bag == 0)
+    y = y - grid(bag, false)
+    picker.hint:ClearAllPoints()
+    picker.hint:SetPoint("TOPLEFT", 12, y - 4)
+    picker:SetHeight(-y + 4 + 28)
+end
+
 local function ShowPicker(anchor)
     if not picker then
-        picker = S.Box("AdventurersKitFarmConsPick", 280, 80, L["ADD CONSUMABLE"], "DIALOG")
+        picker = S.Box("AdventurersKitFarmConsPick", 284, 120, L["CONSUMABLES"], "DIALOG")
         picker:SetClampedToScreen(true)
         picker:EnableMouse(true)
         picker.hint = picker:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-        picker.hint:SetPoint("TOPLEFT", 12, -24)
-        picker.hint:SetWidth(256)
+        picker.hint:SetWidth(260)
         picker.hint:SetJustifyH("LEFT")
         picker.hint:SetWordWrap(true)
-        picker.hint:SetText(L["Click a consumable from your bags, or drag any item onto the + button."])
+        picker.hint:SetText(L["Or drag any item onto the + button in the reminder row."])
         if UISpecialFrames then table.insert(UISpecialFrames, "AdventurersKitFarmConsPick") end
     end
-    if picker:IsShown() then picker:Hide() return end
-    local list = F.ConsBagCandidates()
-    for _, p in ipairs(pickBtns) do p:Hide() end
-    local PER = 10
-    for i, id in ipairs(list) do
-        if i > 40 then break end
-        local p = pickBtns[i]
-        if not p then
-            p = CreateFrame("Button", nil, picker)
-            p:SetSize(22, 22)
-            p.tex = p:CreateTexture(nil, "ARTWORK")
-            p.tex:SetAllPoints()
-            p.tex:SetTexCoord(S.TEXCOORD[1], S.TEXCOORD[2], S.TEXCOORD[3], S.TEXCOORD[4])
-            p:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
-            p:SetScript("OnEnter", function(self)
-                GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-                pcall(GameTooltip.SetItemByID, GameTooltip, self.itemId)
-                S.Tip.Hints(GameTooltip, L["Click: add to the consumables"])
-                GameTooltip:Show()
-            end)
-            p:SetScript("OnLeave", function() GameTooltip:Hide() end)
-            p:SetScript("OnClick", function(self)
-                if InCombatLockdown() then return end
-                F.ConsAdd(self.itemId)
-                picker:Hide()
-            end)
-            pickBtns[i] = p
-        end
-        p.itemId = id
-        p.tex:SetTexture(SI.GetItemIcon(id) or "Interface\\Icons\\INV_Misc_QuestionMark")
-        p:ClearAllPoints()
-        p:SetPoint("TOPLEFT", picker, "TOPLEFT", 12 + ((i - 1) % PER) * 26, -52 - math.floor((i - 1) / PER) * 26)
-        p:Show()
-    end
-    local rowsN = math.max(1, math.ceil(math.min(#list, 40) / PER))
-    picker.empty = picker.empty or picker:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    picker.empty:SetPoint("TOPLEFT", 12, -56)
-    picker.empty:SetText(L["No consumables in your bags."])
-    picker.empty:SetShown(#list == 0)
-    picker:SetHeight(52 + rowsN * 26 + 10)
+    if picker:IsShown() and picker.anchor == anchor then picker:Hide() return end
+    picker.anchor = anchor
     picker:ClearAllPoints()
     picker:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, -6)
     picker:Show()
+    F.ConsDrawPicker()
 end
 F.ConsShowPicker = ShowPicker
+F.ConsPicker = function() return picker end
+F.ConsPickButtons = pickBtns -- tests\run.lua
 
 -- Aurak ujraolvasasa (harcon kivul, legfeljebb masodpercenkent; force: azonnal), tanulas, es a
 -- buff emlekezteto Consumables soranak frissitese (NS.RefreshConsRow, a Buffs modul adja)
@@ -596,6 +649,7 @@ ev:SetScript("OnEvent", function(_, event, a1)
         C_Timer.After(6, function() F.ConsCheckBags() end)
     elseif event == "BAG_UPDATE_DELAYED" then
         F.ConsCheckBags()
+        if F.ConsDrawPicker then F.ConsDrawPicker() end
         F.RefreshCons()
     elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
         if a1 == "player" then C_Timer.After(0.3, function() F.ConsCheckBags() F.RefreshCons() end) end

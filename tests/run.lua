@@ -2340,8 +2340,12 @@ test("farm session: per mob, pulls, loot attribution, consumables, net", functio
     W.player.auras = { { name = "Elixir of the Mongoose", spellId = 17538, expires = W.time + 3600, duration = 3600 } }
     W.Fire("BAG_UPDATE_DELAYED")
     W.Fire("UNIT_AURA", "player")
-    eq(b1.state, "active", "elixir active")
-    check(contains(b1.time:GetText(), "1h"), "time left under the icon")
+    NS.RebuildBuffBar()
+    local eb
+    for _, x in ipairs(NS.BuffConsButtons) do if x:IsShown() and x.itemId == 13452 then eb = x end end
+    check(eb and eb.state == "active", "elixir active")
+    check(eb and contains(eb.time:GetText(), "1h"), "time left under the icon")
+    eq(NS.BuffConsRowIds()[1], 3928, "the active elixir moved behind the potion")
     -- two potions; a sale at the vendor is not use
     W.items[3928] = 8
     W.Fire("BAG_UPDATE_DELAYED")
@@ -2509,7 +2513,8 @@ test("farm session: consumable buff learned on first use", function()
 end)
 
 -- Consumables live in the buff reminder (Consumables row): the old farm list is migrated, the row
--- shows whenever consumables are set (Options: only when one is missing), the + button adds; in combat
+-- shows while one needs applying (those first, active ones after), the + / toggle list and the hover X
+-- edit the list; in combat
 -- the reminder (secure buttons) lets go of the panel, so the farm panel can still page / resize.
 test("consumables: row in the buff reminder", function()
     local F = NS.Farm
@@ -2534,17 +2539,64 @@ test("consumables: row in the buff reminder", function()
     W.FireScript(NS.BuffConsAdd, "OnEnter")
     check(contains(table.concat(GameTooltip.__lines or {}, "\n"), "Add consumable"), "+ tooltip")
     GameTooltip:Hide()
-    -- all on: still shown (default), hidden with "only when missing"
+    -- hover X: removes it (a separate, non-secure button)
+    W.FireScript(b, "OnEnter")
+    check(b.x and b.x:IsShown(), "hover: an X in the corner")
+    check(b.x:GetParent() ~= b, "the X is not a child of the secure button")
+    GameTooltip:Hide()
+    b.x:Click()
+    eq(#F.ConsList(), 0, "X removed it")
+    NS.RebuildBuffBar()
+    check(not b:IsShown(), "no consumables: no row")
+    -- toggle list: added ones on top (click = remove), bag items below (click = add)
+    local realCC = rawget(_G, "C_Container")
+    rawset(_G, "C_Container", { GetContainerNumSlots = function(bag) return bag == 0 and 2 or 0 end,
+        GetContainerItemID = function(bag, s) return ({ 9999, 8888 })[s] end })
+    W.itemClass = { [9999] = 0, [8888] = 0 }
+    F.ConsShowPicker(NS.BuffConsAdd or UIParent)
+    local pk = F.ConsPicker()
+    local function entries()
+        local t = {}
+        for _, p in ipairs(F.ConsPickButtons) do
+            if p.itemId and p:IsShown() then t[#t + 1] = p.itemId .. (p.added and "+" or "") end
+        end
+        return table.concat(t, ",")
+    end
+    check(pk:IsShown(), "list opens")
+    eq(entries(), "9999,8888", "nothing added: both in the bag section")
+    for _, p in ipairs(F.ConsPickButtons) do if p.itemId == 8888 and p:IsShown() then p:Click() break end end
+    eq(F.ConsList()[1], 8888, "click a bag item: added")
+    eq(entries(), "8888+,9999", "added one on top, marked; still open")
+    for _, p in ipairs(F.ConsPickButtons) do if p.itemId == 9999 and p:IsShown() then p:Click() break end end
+    eq(entries(), "8888+,9999+", "both added")
+    for _, p in ipairs(F.ConsPickButtons) do if p.itemId == 8888 and p.added and p:IsShown() then p:Click() break end end
+    eq(table.concat(F.ConsList(), ","), "9999", "click an added one: removed")
+    pk:Hide()
+    rawset(_G, "C_Container", realCC)
+    W.itemClass = nil
+    -- order: the ones to apply first, active ones after; all on: the row is gone
+    W.itemSub = { [8888] = 2 }
+    QuestFocusDB.buffLearn[8888], QuestFocusDB.buffLearnId[8888] = "Elixir of Giants", 11405
+    F.ConsAdd(8888)
     W.player.auras = { { name = "Well Fed", spellId = 24799, expires = W.time + 1800, duration = 1800 } }
     F.RefreshCons(true)
     NS.RebuildBuffBar()
-    check(b:IsShown() and contains(b.time:GetText(), "30m"), "active: time left under the icon")
-    QuestFocusDB.consOnlyMissing = true
+    eq(table.concat(NS.BuffConsRowIds() or {}, ","), "8888,9999", "missing elixir first, the active food last")
+    b = NS.BuffConsButtons[1]
+    check(b:IsShown() and b.itemId == 8888 and NS.BuffConsButtons[2].itemId == 9999, "icons in that order")
+    check(contains(NS.BuffConsButtons[2].time:GetText(), "30m"), "active: time left under the icon")
+    W.player.auras[2] = { name = "Elixir of Giants", spellId = 11405, expires = W.time + 3600, duration = 3600 }
+    F.RefreshCons(true)
+    eq(NS.BuffConsRowIds(), nil, "all on: no row")
+    check(not b:IsShown(), "row hidden")
+    W.player.auras = { W.player.auras[2] }
+    F.RefreshCons(true)
+    check(b:IsShown() and b.itemId == 9999, "the food fell off: row back, food first")
+    F.ConsRemove(8888)
+    W.player.auras = {}
+    F.RefreshCons(true)
     NS.RebuildBuffBar()
-    check(not b:IsShown(), "only when missing: hidden while all are on")
-    QuestFocusDB.consOnlyMissing = nil
-    NS.RebuildBuffBar()
-    check(b:IsShown(), "shown again")
+    b = NS.BuffConsButtons[1]
     -- the farm panel: no icon strip, the counting rows stay
     SlashCmdList.QUESTFOCUS("farm start")
     check(F.consStrip == nil and F.DrawCons == nil, "no strip in the farm panel")
@@ -2558,7 +2610,7 @@ test("consumables: row in the buff reminder", function()
     W.inCombat = false; W.Fire("PLAYER_REGEN_ENABLED")
     NS.RebuildBuffBar()
     check(alert:IsShown() and b:IsShown(), "after combat: back")
-    -- right click removes it; an empty list: no row
+    -- right click removes it too; an empty list: no row
     W.FireScript(b, "PostClick", "RightButton")
     eq(#F.ConsList(), 0, "right click removed it")
     NS.RebuildBuffBar()
@@ -2567,6 +2619,8 @@ test("consumables: row in the buff reminder", function()
     F.SummaryFrame():Hide()
     rawset(c, "consumables", nil)
     QuestFocusDB.buffLearn[9999], QuestFocusDB.buffLearnId[9999] = nil, nil
+    QuestFocusDB.buffLearn[8888], QuestFocusDB.buffLearnId[8888] = nil, nil
+    W.itemSub = nil
     W.items, W.player.auras = nil, {}
 end)
 
@@ -2619,20 +2673,26 @@ test("farm session: consumable reuse guard", function()
     local c = NS.CharDB()
     rawset(c, "consumables", nil)
     QuestFocusDB.farmConsGuard = nil
-    W.items = { [9999] = 5 }
+    W.items = { [9999] = 5, [8888] = 2 }
     W.player.auras = {}
     QuestFocusDB.buffLearn = QuestFocusDB.buffLearn or {}
     QuestFocusDB.buffLearnId = QuestFocusDB.buffLearnId or {}
+    QuestFocusDB.buffLearn[8888], QuestFocusDB.buffLearnId[8888] = "Elixir of Giants", 11405
     QuestFocusDB.buffLearn[9999], QuestFocusDB.buffLearnId[9999] = "Well Fed", 24799
     F.ConsAdd(9999)
+    F.ConsAdd(8888) -- never on: keeps the row up while the food is guarded
+    W.itemSub = { [8888] = 2 } -- an elixir, not food
     local before = #W.chat
     SlashCmdList.QUESTFOCUS("farm start")
     eq(#W.chat, before, "start: nothing in chat")
     NS.RebuildBuffBar()
-    local b = NS.BuffConsButtons[1]
+    local function B()
+        for _, x in ipairs(NS.BuffConsButtons) do if x:IsShown() and x.itemId == 9999 then return x end end
+    end
+    local b = B()
     if not check(b and b.itemId == 9999, "food icon") then return end
     eq(F.ConsGuardMin(), 5, "default: 5 minutes")
-    local function refresh() F.ConsReadAuras(); F.RefreshCons() end
+    local function refresh() F.ConsReadAuras(); F.RefreshCons(); NS.RebuildBuffBar(); b = B() or b end
     refresh()
     eq(b:GetAttribute("type1"), "macro", "buff missing: a click uses it")
     W.player.auras = { { name = "Well Fed", spellId = 24799, expires = W.time + 1800, duration = 1800 } }
@@ -2678,6 +2738,8 @@ test("farm session: consumable reuse guard", function()
     rawset(c, "consumables", nil)
     QuestFocusDB.farmConsGuard = nil
     QuestFocusDB.buffLearn[9999], QuestFocusDB.buffLearnId[9999] = nil, nil
+    QuestFocusDB.buffLearn[8888], QuestFocusDB.buffLearnId[8888] = nil, nil
+    W.itemSub = nil
     W.items, W.player.auras = nil, {}
 end)
 

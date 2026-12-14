@@ -721,7 +721,7 @@ def("C_Item", {
         return "Item " .. tostring(id), nil, 1, 1, 1, "Consumable", "Food & Drink", 20, "", 134400
     end,
     -- W.itemClass[id] = classID (12 = quest item) overrides the 6th return
-    GetItemInfoInstant = function(id) return id, "Consumable", "Food & Drink", "", 134400, W.itemClass and W.itemClass[id] or 0, 5 end,
+    GetItemInfoInstant = function(id) return id, "Consumable", "Food & Drink", "", 134400, W.itemClass and W.itemClass[id] or 0, W.itemSub and W.itemSub[id] or 5 end,
     GetItemIconByID = function() return 134400 end,
     GetItemSpell = function() return nil end,
 })

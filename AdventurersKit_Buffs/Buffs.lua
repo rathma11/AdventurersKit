@@ -1419,6 +1419,32 @@ local function ConsBtn(i)
     b.time = alert:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     b.time:SetPoint("TOP", b, "BOTTOM", 0, -1)
     FC.ConsBindButton(b)
+    -- hoverre kis X a jobb felso sarokban: torles (sima gomb, nem a secure gomb gyereke, igy a
+    -- kattintasa nem hasznalja az itemet); harcban nem jelenik meg (a kisablak amugy is rejtve)
+    b.x = NS.Style.ClearButton(alert, 12)
+    b.x:SetPoint("CENTER", b, "TOPRIGHT", -1, -1)
+    b.x:SetFrameLevel(b:GetFrameLevel() + 5)
+    b.x:Hide()
+    local function HideXSoon()
+        C_Timer.After(0.15, function()
+            if not (b:IsMouseOver() or b.x:IsMouseOver()) then b.x:Hide() end
+        end)
+    end
+    b:HookScript("OnEnter", function(self)
+        if self.itemId and not InCombatLockdown() then self.x:Show() end
+    end)
+    b:HookScript("OnLeave", HideXSoon)
+    b.x:SetScript("OnEnter", function(self)
+        NS.Style.Tip.Simple(self, "ANCHOR_RIGHT", L["Remove"], L["Takes it off the consumables list (Options > Buffs: Consumables to add it back)."])
+    end)
+    b.x:SetScript("OnLeave", function() GameTooltip:Hide(); HideXSoon() end)
+    b.x:SetScript("OnClick", function(self)
+        self:Hide()
+        local id = b.itemId
+        if not id or InCombatLockdown() then return end
+        local _, link = GetItemInfo(id)
+        if FC.ConsRemove(id) then NS.Loud(Print, L["%s: removed from the consumables."], link or ("item:" .. id)) end
+    end)
     b:Hide()
     b.time:Hide()
     consBtns[i] = b
@@ -1426,18 +1452,33 @@ local function ConsBtn(i)
 end
 NS.BuffConsButtons = consBtns -- tests\run.lua
 
--- Kell-e a sor most: { ids } / nil
+-- Kell-e meg feltenni: nem aktiv, vagy hamarosan lejar (a zar kuszobe alatt). Ami aktiv vagy
+-- zarolt (meg sokaig tart, eppen eszel, most hasznaltad), az rendben van; a potion (nincs tartos buff) is.
+local function ConsNeeds(id)
+    if FC.ConsGuard(id) then return false end
+    local st, left = FC.ConsState(id)
+    if st == "nobuff" then return false end
+    if st ~= "active" then return true end
+    local n = FC.ConsGuardMin()
+    return n > 0 and left ~= math.huge and left < n * 60
+end
+
+-- A sor most: { ids } sorrendben (elol, amit meg fel kell tenni, hatul az aktivak; csoporton belul
+-- a lista sorrendje), vagy nil: nincs consumable, vagy mind rendben (a sor eltunik, mint a tobbi
+-- rendben levo emlekezteto). Ujrarendezni / elrejteni csak harcon kivul (UpdateAlert), harc utan ujra.
 local function ConsRowIds()
     if not FC then return nil end
     local list = FC.ConsList()
     if #list == 0 then return nil end
-    if QuestFocusDB.consOnlyMissing then
-        local any = false
-        for _, id in ipairs(list) do if FC.ConsState(id) == "missing" then any = true break end end
-        if not any then return nil end
+    local need, ok = {}, {}
+    for _, id in ipairs(list) do
+        if ConsNeeds(id) then need[#need + 1] = id else ok[#ok + 1] = id end
     end
-    return list
+    if #need == 0 then return nil end
+    for _, id in ipairs(ok) do need[#need + 1] = id end
+    return need
 end
+NS.BuffConsRowIds = ConsRowIds -- tests\run.lua
 
 -- Szovegek / zar (harcon kivul a secure resz is): ido, darab, a sor felirata
 local function UpdateConsRow()
@@ -1455,7 +1496,7 @@ end
 
 -- Elrendezes (harcon kivul, UpdateAlert-bol): y-tol lefele; visszaadja a magassagot (0 = nincs sor)
 local function LayoutConsRow(ids, y)
-    for _, b in ipairs(consBtns) do b:Hide(); b.time:Hide(); b.itemId = nil end
+    for _, b in ipairs(consBtns) do b:Hide(); b.time:Hide(); b.x:Hide(); b.itemId = nil end
     if consAdd then consAdd:Hide() end
     consLabel:Hide()
     if not ids then return 0 end
@@ -2445,15 +2486,11 @@ fl:Check(L["Bags full / gear worn warning out in the world"],
 -- Consumables sor (flask, elixir, kaja...): a lista a "+" gombbal / ra huzott itemmel bovul (a sorban),
 -- jobb klikk az ikonon: torles. A farm session ezek elhasznalt darabjat es arat szamolja.
 fl:Header(L["Consumables"])
-fl:Check(L["Consumables row: show it all the time"],
-    L["The reminder has a Consumables row with your flasks, elixirs, food... (add them with its + button). "]
-    .. L["Ticked: the row is there whenever you have consumables set, so you can reapply them any time. "]
-    .. L["Unticked: only when one of them is missing."],
-    function() return not QuestFocusDB.consOnlyMissing end,
-    function(v) QuestFocusDB.consOnlyMissing = not v or nil; lastAlertKey = nil; Rebuild() end)
-fl:Button(L["Add consumable"], 160,
-    L["Pick a flask, elixir, food... from your bags for the Consumables row (or use the row's + button, or drag an item onto it). "]
-    .. L["Right-click an icon in the row to remove it."],
+fl:Text(L["Flasks, elixirs, food, scrolls you keep up. The reminder shows a Consumables row while one of them is missing or about to run out: "]
+    .. L["the ones to apply come first, the active ones after them. Click an icon to use it; hover it for an X to remove it."], 2)
+fl:Button(L["Consumables..."], 160,
+    L["Opens the list: your consumables at the top (click one to remove it), the ones in your bags below (click to add). "]
+    .. L["The same list as the + button in the reminder row."],
     function(self)
         if NS.Farm and NS.Farm.ConsShowPicker then NS.Farm.ConsShowPicker(self) end
     end)
