@@ -1387,6 +1387,115 @@ for i = 1, #SLOTS + MAX_CUSTOM + 3 do -- +3: kinti figyelmeztetesek (taska, javi
     alertRows[i] = b
 end
 
+---------------------------------------------------------------------------
+-- Consumables sor (a figyelt buffok alatt): a kivalasztott flaskok, elixirek, kajak... egy-egy
+-- ikonnal, alattuk a hatralevo ido vagy piros "off"; kattintas = hasznalat (secure gomb, harcon
+-- kivul allitjuk be; a kisablak harcban amugy is rejtve van), jobb klikk = torles, "+" = uj.
+-- A logika a core-ban (AdventurersKit\Planner\FarmConsumables.lua): allapot, ujrahasznalas elleni
+-- zar (Options lent), tanulas, es a farm session ezek elhasznalt darabjat / arat szamolja.
+-- Latszik: ha van beallitott consumable (alapbol mindig, hogy barmikor ujra feltehesd; Options:
+-- csak ha valamelyik hianyzik).
+---------------------------------------------------------------------------
+local FC = NS.Farm and NS.Farm.ConsList and NS.Farm -- a core consumables API (nil: nincs sor)
+local CONS_H, CONS_STEP = 38, 26
+local consBtns, consAdd = {}, nil
+local consLabel = alert:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+consLabel:SetJustifyH("LEFT")
+consLabel:SetWordWrap(false)
+consLabel:Hide()
+local function ConsBtn(i)
+    local b = consBtns[i]
+    if b then return b end
+    b = CreateFrame("Button", "QuestFocusBuffConsBtn" .. i, alert, "SecureActionButtonTemplate")
+    b:SetSize(22, 22)
+    b.icon = b:CreateTexture(nil, "ARTWORK")
+    b.icon:SetAllPoints()
+    b.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    local hl = b:CreateTexture(nil, "HIGHLIGHT")
+    hl:SetAllPoints()
+    hl:SetColorTexture(1, 1, 1, 0.2)
+    b.count = b:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
+    b.count:SetPoint("BOTTOMRIGHT", 1, -1)
+    b.time = alert:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    b.time:SetPoint("TOP", b, "BOTTOM", 0, -1)
+    FC.ConsBindButton(b)
+    b:Hide()
+    b.time:Hide()
+    consBtns[i] = b
+    return b
+end
+NS.BuffConsButtons = consBtns -- tests\run.lua
+
+-- Kell-e a sor most: { ids } / nil
+local function ConsRowIds()
+    if not FC then return nil end
+    local list = FC.ConsList()
+    if #list == 0 then return nil end
+    if QuestFocusDB.consOnlyMissing then
+        local any = false
+        for _, id in ipairs(list) do if FC.ConsState(id) == "missing" then any = true break end end
+        if not any then return nil end
+    end
+    return list
+end
+
+-- Szovegek / zar (harcon kivul a secure resz is): ido, darab, a sor felirata
+local function UpdateConsRow()
+    if not (FC and consLabel:IsShown()) then return end
+    local missing, n = 0, 0
+    for _, b in ipairs(consBtns) do
+        if b:IsShown() and b.itemId then
+            n = n + 1
+            if FC.ConsUpdateButton(b) == "missing" then missing = missing + 1 end
+        end
+    end
+    consLabel:SetText("|cffffd100" .. L["Consumables"] .. "|r  " .. (missing > 0
+        and ("|cffff4444" .. (L["%d missing"]):format(missing) .. "|r") or ("|cff33ff99" .. L["all on"] .. "|r")))
+end
+
+-- Elrendezes (harcon kivul, UpdateAlert-bol): y-tol lefele; visszaadja a magassagot (0 = nincs sor)
+local function LayoutConsRow(ids, y)
+    for _, b in ipairs(consBtns) do b:Hide(); b.time:Hide(); b.itemId = nil end
+    if consAdd then consAdd:Hide() end
+    consLabel:Hide()
+    if not ids then return 0 end
+    if not consAdd then
+        consAdd = FC.ConsMakeAddButton(alert, 22)
+        NS.BuffConsAdd = consAdd
+    end
+    for i, id in ipairs(ids) do
+        local b = ConsBtn(i)
+        FC.ConsSetupButton(b, id)
+        b:ClearAllPoints()
+        b:SetPoint("TOPLEFT", alert, "TOPLEFT", 12 + (i - 1) * CONS_STEP, y - 2)
+        b:Show()
+        b.time:Show()
+    end
+    consAdd:ClearAllPoints()
+    consAdd:SetPoint("TOPLEFT", alert, "TOPLEFT", 12 + #ids * CONS_STEP, y - 2)
+    consAdd:SetShown(#ids < (FC.CONS_MAX or 10))
+    consLabel:ClearAllPoints()
+    consLabel:SetPoint("LEFT", consAdd, "RIGHT", 8, 0)
+    consLabel:SetPoint("RIGHT", alert, "RIGHT", -12, 0)
+    consLabel:Show()
+    UpdateConsRow()
+    return CONS_H
+end
+
+-- a core hivja (aura / taska valtozas, farm panel masodpercenkent): csak a szovegek; ha a lista
+-- valtozott, ujrarendezes
+local consShownKey
+NS.RefreshConsRow = function()
+    if InCombatLockdown() then UpdateConsRow() return end
+    local ids = ConsRowIds()
+    local key = ids and table.concat(ids, ",") or ""
+    if key ~= (consShownKey or "") then
+        if refreshAlert then refreshAlert() end
+    else
+        UpdateConsRow()
+    end
+end
+
 -- X: a kovetkezo harcig nem mutatjuk (harc utan, ha meg kell, visszajon)
 local hiddenUntilCombat = false
 aClose:SetScript("OnClick", function()
@@ -1619,7 +1728,11 @@ local function UpdateAlert(auras)
             key = key .. w.slot.key .. (w.slot.icon or "") .. ";" -- ikon valtas (arus / javito) is ujrarajzol
         end
     end
-    if #need == 0 then
+    -- Consumables sor (a figyelt buffok alatt): ha van beallitott consumable
+    local consIds = ConsRowIds()
+    if consIds then key = key .. "cons:" .. table.concat(consIds, ",") .. ";" end
+    if #need == 0 and not consIds then
+        consShownKey = nil
         if alert:IsShown() then NS.Debug("buffs", "reminder hidden: every buff is fine") alert:Hide() end
         lastAlertKey = nil
         return
@@ -1689,7 +1802,9 @@ local function UpdateAlert(auras)
             b.off:SetPoint("TOPRIGHT", alert, "TOPRIGHT", -8, -26 - (i - 1) * ROW_H)
             b.off:Show()
         end
-        alert:SetHeight(26 + #need * ROW_H)
+        local consH = LayoutConsRow(consIds, -22 - #need * ROW_H)
+        consShownKey = consIds and table.concat(consIds, ",") or nil
+        alert:SetHeight(26 + #need * ROW_H + consH)
         PlaceAlert()
         alert.onPanel = NS.panel:IsShown()
         if not alert:IsShown() then
@@ -1750,6 +1865,7 @@ local function UpdateAlert(auras)
             alertRows[i].text:SetText(("|cffffd100%s|r  %s  |cff808080%s|r%s"):format(n.slot.label, state, name, have))
         end
     end
+    UpdateConsRow()
 end
 NS.BuffAlertFrame = alert
 refreshAlert = function()
@@ -2325,6 +2441,30 @@ fl:Check(L["Bags full / gear worn warning out in the world"],
     .. L["click the icon for a marker on the nearest vendor / repairer. Thresholds: Options > City list > City to-do."],
     function() return not QuestFocusDB.noOutWarn end,
     function(v) QuestFocusDB.noOutWarn = not v; lastAlertKey = nil end)
+
+-- Consumables sor (flask, elixir, kaja...): a lista a "+" gombbal / ra huzott itemmel bovul (a sorban),
+-- jobb klikk az ikonon: torles. A farm session ezek elhasznalt darabjat es arat szamolja.
+fl:Header(L["Consumables"])
+fl:Check(L["Consumables row: show it all the time"],
+    L["The reminder has a Consumables row with your flasks, elixirs, food... (add them with its + button). "]
+    .. L["Ticked: the row is there whenever you have consumables set, so you can reapply them any time. "]
+    .. L["Unticked: only when one of them is missing."],
+    function() return not QuestFocusDB.consOnlyMissing end,
+    function(v) QuestFocusDB.consOnlyMissing = not v or nil; lastAlertKey = nil; Rebuild() end)
+fl:Button(L["Add consumable"], 160,
+    L["Pick a flask, elixir, food... from your bags for the Consumables row (or use the row's + button, or drag an item onto it). "]
+    .. L["Right-click an icon in the row to remove it."],
+    function(self)
+        if NS.Farm and NS.Farm.ConsShowPicker then NS.Farm.ConsShowPicker(self) end
+    end)
+fl:Number(L["Don't reuse consumables while more than"],
+    L["Clicking a consumable icon does nothing while its buff has more than this many minutes left, "]
+    .. L["or while you are eating (food): no wasted flasks or food spam. 0 = off. Default 5."],
+    function() return NS.Farm and NS.Farm.ConsGuardMin and NS.Farm.ConsGuardMin() or 5 end,
+    function(v)
+        QuestFocusDB.farmConsGuard = math.max(0, math.min(120, math.floor(v)))
+        if NS.Farm and NS.Farm.RefreshCons then NS.Farm.RefreshCons(true) end
+    end, L["min"])
 
 ---------------------------------------------------------------------------
 -- Figyelt buffok listaja: sorok [ikon] nev / item  [perc] min  [X]

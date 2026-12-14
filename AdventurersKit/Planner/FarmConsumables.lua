@@ -1,10 +1,12 @@
--- Farm session: consumables (flask, elixir, kaja, scroll, potion), amiket a sessionhoz hasznalsz.
--- A lista karakterenkent (NS.CharDB().farmCons = { itemID, ... }); a farm nezetben a statisztika
--- sorai alatt egy ikonsor: aktiv / hianyzo buff, hatralevo ido, darab a taskaban; kattintasra
--- hasznalja (secure gomb, csak harcon kivul rendezzuk at), jobb klikk: kiveszi a listabol.
--- A "+" gomb: ra huzott / kattintott item, vagy a taskaban levo consumables kozul valasztasz.
--- Elhasznalt darab: a taska darabszam csokkenese a session alatt (arusnal, banknal, postanal,
--- trade / AH alatt nem szamit); a UNIT_SPELLCAST_SUCCEEDED csak ujranezeti a taskat.
+-- Consumables (flask, elixir, kaja, scroll, potion), amiket fent tartasz: logika es szamolas.
+-- A lista karakterenkent: NS.CharDB().consumables = { itemID, ... } (regen farmCons: atkoltoztetjuk).
+-- Az ikonsor a buff emlekezteto "Consumables" sora (AdventurersKit_Buffs\Buffs.lua): aktiv /
+-- hianyzo buff, hatralevo ido, darab a taskaban; kattintasra hasznalja (secure gomb), jobb klikk:
+-- kiveszi a listabol; a "+" gomb: ra huzott / kattintott item, vagy a taskaban levo consumables.
+-- Itt a kozos resz (a Buffs modul nelkul is megy): buff allapot, ujrahasznalas elleni zar, tanulas,
+-- es a farm session szamolasa: elhasznalt darab = a taska darabszam csokkenese a session alatt
+-- (barhonnan hasznalod: emlekezteto, taska, action bar; arusnal, banknal, postanal, trade / AH
+-- alatt nem szamit); a UNIT_SPELLCAST_SUCCEEDED csak ujranezeti a taskat.
 -- Ar: AH ar (NS.ItemPrice: Auctionator / TSM / sajat scan), kulonben a vendor ar.
 -- A buff: a Buffs modul megtanult buffja (QuestFocusDB.buffLearn / buffLearnId, kozos adat, a
 -- modul nelkul is olvashato), kulonben az item spell neve. Ha meg nem ismert, az elso hasznalat
@@ -19,17 +21,20 @@ local S = NS.Style
 local SI = NS.SafeItem
 
 local MAX = 10
-local SIZE, STEP, STRIP_H = 22, 30, 36
+F.CONS_MAX = MAX
 
 local function FD() return rawget(NS.CharDB(), "farm") end
 
 -- a kivalasztott consumables (karakterenkent)
 local function List()
     local c = NS.CharDB()
-    local l = rawget(c, "farmCons")
+    local l = rawget(c, "consumables")
     if type(l) ~= "table" then
-        l = {}
-        rawset(c, "farmCons", l)
+        -- 0.12 elotti / teszt: a farm consumables listaja (farmCons) lesz a kozos lista
+        local old = rawget(c, "farmCons")
+        l = type(old) == "table" and old or {}
+        rawset(c, "consumables", l)
+        rawset(c, "farmCons", nil)
     end
     return l
 end
@@ -275,7 +280,11 @@ end
 ---------------------------------------------------------------------------
 -- Lista szerkesztese
 ---------------------------------------------------------------------------
-local function Relayout() if NS.Panel_Update then NS.Panel_Update() end end
+-- lista valtozas: a buff emlekezteto sora es a farm panel (Consumables / Net sorok) ujra
+local function Relayout()
+    if NS.RebuildBuffBar then NS.RebuildBuffBar() end
+    if NS.Panel_Update then NS.Panel_Update() end
+end
 
 function F.ConsAdd(id)
     id = tonumber(id)
@@ -314,10 +323,11 @@ end
 F.ConsAddFromCursor = AddFromCursor
 
 ---------------------------------------------------------------------------
--- Ikonsor a farm nezetben
+-- Gombok (az ikonsor a buff emlekezteto "Consumables" soraban van: AdventurersKit_Buffs\Buffs.lua).
+-- Itt a kozos logika: a secure gomb beallitasa, allapota, tooltipje, kattintas kezelese, a "+"
+-- gomb es a valaszto. A Buffs modul nelkul nincs ikonsor; a szamolas (farm session) igy is megy.
 ---------------------------------------------------------------------------
-local strip, addBtn, picker
-local btns = {}
+local picker
 
 local function FmtLeft(sec)
     if sec == math.huge then return L["on"] end
@@ -343,41 +353,32 @@ local function ConsTooltip(b)
         Tip.Row(GameTooltip, L["Buff"], L["not known yet"], Tip.DIM)
         Tip.Text(GameTooltip, L["Use it once from here: its buff is learned then."], Tip.DIM)
     end
-    local fd = FD()
-    local r = fd and fd.cons and fd.cons[id]
     local _, ah = NS.ItemPrice(id)
     local vendor = NS.ItemPrice(id)
     local unit = ah or vendor or 0
     Tip.Row(GameTooltip, L["In bags"], SI.GetItemCount(id))
-    Tip.Row(GameTooltip, L["Used this session"], (r and r.used or 0) .. "  " .. NS.FormatMoney((r and r.used or 0) * unit))
+    local fd = FD()
+    if fd and fd.running then
+        local r = fd.cons and fd.cons[id]
+        Tip.Row(GameTooltip, L["Used this farm session"], (r and r.used or 0) .. "  " .. NS.FormatMoney((r and r.used or 0) * unit))
+    end
     Tip.Row(GameTooltip, L["Price each"], NS.FormatMoney(unit) .. (ah and "" or ("  |cff888888" .. L["vendor"] .. "|r")))
     if b.blocked then
         Tip.Text(GameTooltip, b.blockWhy == "eating" and L["You are eating: a click does not use another one."]
-            or (L["Still active for more than %d min: a click does not use it again (Options > Route & progress)."]):format(F.ConsGuardMin()),
+            or (L["Still active for more than %d min: a click does not use it again (Options > Buffs)."]):format(F.ConsGuardMin()),
             Tip.WARN)
     end
     Tip.Hints(GameTooltip, b.blocked and L["Click: nothing while it is active"] or L["Click: use it"],
-        L["Right-click: remove from the farm consumables"])
+        L["Right-click: remove from the consumables"])
     GameTooltip:Show()
 end
+F.ConsTooltip = ConsTooltip
 
-local function Btn(i)
-    local b = btns[i]
-    if b then return b end
-    b = CreateFrame("Button", "AdventurersKitFarmConsBtn" .. i, strip, "SecureActionButtonTemplate")
-    b:SetSize(SIZE, SIZE)
+-- Egy secure gomb (SecureActionButtonTemplate, a hivo hozza letre) kezeloi: tanulas, ujrahasznalas
+-- elleni zar, jobb klikk = torles, ra huzott item = hozzaadas, tooltip. Egyszer hivd gombonkent.
+function F.ConsBindButton(b)
     b:RegisterForClicks("AnyUp", "AnyDown")
     b:SetAttribute("type1", "macro")
-    b.icon = b:CreateTexture(nil, "ARTWORK")
-    b.icon:SetAllPoints()
-    b.icon:SetTexCoord(S.TEXCOORD[1], S.TEXCOORD[2], S.TEXCOORD[3], S.TEXCOORD[4])
-    local hl = b:CreateTexture(nil, "HIGHLIGHT")
-    hl:SetAllPoints()
-    hl:SetColorTexture(1, 1, 1, 0.2)
-    b.count = b:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
-    b.count:SetPoint("BOTTOMRIGHT", 1, -1)
-    b.time = strip:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    b.time:SetPoint("TOP", b, "BOTTOM", 0, -1)
     b:HookScript("PreClick", function(self, button)
         if button ~= "RightButton" and self.itemId and not self.blocked then StartLearn(self.itemId) end
     end)
@@ -398,28 +399,94 @@ local function Btn(i)
                 -- most hasznalta: par mp-ig zarolva, amig az aura (eves / buff) meg nem latszik
                 justUsed[self.itemId] = GetTime()
                 ApplyGuard(self)
-                C_Timer.After(JUST_USED + 0.2, function() F.RefreshCons() end)
+                C_Timer.After(JUST_USED + 0.2, function() F.RefreshCons(true) end)
             end
         end
         if InCombatLockdown() then return end
-        if GetCursorInfo() then AddFromCursor() return end
+        if GetCursorInfo() then F.ConsAddFromCursor() return end
         if button == "RightButton" and self.itemId and not self.removing then
             self.removing = true
             local id = self.itemId
             local _, link = SI.GetItemInfo(id)
-            if F.ConsRemove(id) then NS.Loud(NS.Print, (L["%s: removed from the farm consumables."]):format(link or ("item:" .. id))) end
+            if F.ConsRemove(id) then NS.Loud(NS.Print, (L["%s: removed from the consumables."]):format(link or ("item:" .. id))) end
             self.removing = nil
         end
-        C_Timer.After(0.5, function() F.ConsCheckBags() if F.RefreshCons then F.RefreshCons() end end)
+        C_Timer.After(0.5, function() F.ConsCheckBags() F.RefreshCons(true) end)
     end)
-    b:SetScript("OnReceiveDrag", AddFromCursor)
+    b:SetScript("OnReceiveDrag", function() F.ConsAddFromCursor() end)
     b:SetScript("OnEnter", ConsTooltip)
     b:SetScript("OnLeave", function() GameTooltip:Hide() end)
-    btns[i] = b
-    return b
 end
 
--- a taskaban levo consumables (classID 0), amik meg nincsenek a listaban
+-- Harcon kivul: melyik item (makro), ikon
+function F.ConsSetupButton(b, id)
+    if InCombatLockdown() then return end
+    b.itemId = id
+    b:SetAttribute("macrotext1", ("/use item:%d"):format(id))
+    b.icon:SetTexture(SI.GetItemIcon(id) or "Interface\\Icons\\INV_Misc_QuestionMark")
+    ApplyGuard(b)
+end
+
+-- Allapot a gombon (harcban is, a secure resz csak harcon kivul): darab, ido (b.time), szinek, zar.
+-- Visszaadja az allapotot ("active" / "missing" / "unknown" / "nobuff").
+function F.ConsUpdateButton(b)
+    local id = b.itemId
+    if not id then return end
+    local st, left = F.ConsState(id)
+    local n = SI.GetItemCount(id)
+    if b.count then
+        b.count:SetText(n)
+        if n > 0 then b.count:SetTextColor(1, 1, 1) else b.count:SetTextColor(1, 0.3, 0.3) end
+    end
+    ApplyGuard(b)
+    local dimmed = st == "missing" or n == 0
+    if b.icon.SetDesaturated then b.icon:SetDesaturated(dimmed) end
+    if st == "missing" then b.icon:SetVertexColor(1, 0.45, 0.45) else b.icon:SetVertexColor(1, 1, 1) end
+    -- zarolva (meg sokaig tart / eszel): halvany ikon, az ido latszik
+    b.icon:SetAlpha(b.blocked and 0.45 or 1)
+    if b.time then
+        if st == "active" then
+            local hex = left < 300 and S.HEX.WARN or S.HEX.GOOD
+            b.time:SetText("|cff" .. hex .. FmtLeft(left) .. "|r")
+        elseif st == "missing" then
+            b.time:SetText("|cffff4444" .. L["off"] .. "|r")
+        elseif st == "unknown" then
+            b.time:SetText("|cff999999?|r")
+        else
+            b.time:SetText("")
+        end
+    end
+    b.state = st
+    return st, left
+end
+
+-- "+" gomb (sima gomb): kattintas = valaszto a taskaban levo consumables-bol, vagy ra huzott item
+function F.ConsMakeAddButton(parent, size)
+    local add = CreateFrame("Button", nil, parent)
+    add:SetSize(size or 22, size or 22)
+    add.bg = add:CreateTexture(nil, "BACKGROUND")
+    add.bg:SetAllPoints()
+    add.bg:SetColorTexture(0, 0, 0, 0.5)
+    add.plus = add:CreateTexture(nil, "ARTWORK")
+    add.plus:SetTexture("Interface\\Buttons\\UI-PlusButton-Up")
+    add.plus:SetSize(16, 16)
+    add.plus:SetPoint("CENTER")
+    add:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
+    add:SetScript("OnReceiveDrag", function() F.ConsAddFromCursor() end)
+    add:SetScript("OnClick", function(self)
+        if InCombatLockdown() then return end
+        if F.ConsAddFromCursor() then return end
+        F.ConsShowPicker(self)
+    end)
+    add:SetScript("OnEnter", function(self)
+        S.Tip.Simple(self, "ANCHOR_RIGHT", L["Add consumable"],
+            L["Flasks, elixirs, food, scrolls you keep up: their buff shows in this row (click to use), and during a farm session what you use counts as its cost (AH price)."],
+            L["Click: pick one from your bags"], L["Drag an item here: add it"])
+    end)
+    add:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    return add
+end
+
 function F.ConsBagCandidates()
     local out, seen = {}, {}
     for _, id in ipairs(List()) do seen[id] = true end
@@ -473,7 +540,7 @@ local function ShowPicker(anchor)
             p:SetScript("OnEnter", function(self)
                 GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
                 pcall(GameTooltip.SetItemByID, GameTooltip, self.itemId)
-                S.Tip.Hints(GameTooltip, L["Click: add to the farm consumables"])
+                S.Tip.Hints(GameTooltip, L["Click: add to the consumables"])
                 GameTooltip:Show()
             end)
             p:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -502,147 +569,16 @@ local function ShowPicker(anchor)
 end
 F.ConsShowPicker = ShowPicker
 
-local function Strip()
-    if strip then return strip end
-    -- sajat keret a UIParent alatt: harc elott levalasztjuk a panelrol (kulonben a panel is
-    -- vedett lenne a secure gombok miatt, es harcban nem lehetne mozgatni)
-    strip = CreateFrame("Frame", "AdventurersKitFarmCons", UIParent)
-    strip:SetSize(200, STRIP_H)
-    strip:Hide()
-    addBtn = CreateFrame("Button", nil, strip)
-    addBtn:SetSize(SIZE, SIZE)
-    addBtn.bg = addBtn:CreateTexture(nil, "BACKGROUND")
-    addBtn.bg:SetAllPoints()
-    addBtn.bg:SetColorTexture(0, 0, 0, 0.5)
-    addBtn.plus = addBtn:CreateTexture(nil, "ARTWORK")
-    addBtn.plus:SetTexture("Interface\\Buttons\\UI-PlusButton-Up")
-    addBtn.plus:SetSize(16, 16)
-    addBtn.plus:SetPoint("CENTER")
-    addBtn:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
-    addBtn:SetScript("OnReceiveDrag", AddFromCursor)
-    addBtn:SetScript("OnClick", function(self)
-        if InCombatLockdown() then return end
-        if AddFromCursor() then return end
-        ShowPicker(self)
-    end)
-    addBtn:SetScript("OnEnter", function(self)
-        S.Tip.Simple(self, "ANCHOR_RIGHT", L["Add consumable"],
-            L["Flasks, elixirs, food, scrolls, potions you use while farming: their buff shows here (click to use), and what you use is counted as a cost of the session (AH price). Click: pick one from your bags; or drag an item here."])
-    end)
-    addBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
-    strip.hint = strip:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    strip.hint:SetPoint("LEFT", addBtn, "RIGHT", 8, 0)
-    strip.hint:SetText(L["Consumables for this session (click + or drag an item)"])
-    strip.hint:SetWordWrap(false)
-    F.consStrip, F.consAddBtn = strip, addBtn
-    return strip
-end
-
-local pendingLayout = false
-
--- Levalasztja a savot a panelrol (UIParent ala, ugyanarra a helyre). A secure gombok miatt a sav
--- vedett: amig a panelhoz horgonyzott (rejtve is!), harcban a panel sem meretezheto / mozgathato,
--- es a lapozas (nyilak) felig rendezi at a panelt. Ezert rejteskor es harc elott mindig levalasztjuk.
-local function Park()
-    if not strip then return end
-    local l, t = strip:GetLeft(), strip:GetTop()
-    strip:ClearAllPoints()
-    if l and t then
-        strip:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", l, t)
-    else
-        strip:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
-    end
-end
-F.ConsPark = Park
-
--- a farm nezet sorai utan (Farm.lua: DrawPanel); harcban csak a helyet foglalja
-function F.DrawCons(panel, y, w)
-    local s = Strip()
-    if InCombatLockdown() then
-        pendingLayout = true
-        if s:IsShown() then pcall(s.SetAlpha, s, 1) end
-        return y - STRIP_H
-    end
-    pendingLayout = false
-    s:ClearAllPoints()
-    s:SetScale(panel:GetScale() or 1)
-    s:SetFrameStrata(panel:GetFrameStrata() or "MEDIUM")
-    s:SetFrameLevel((panel:GetFrameLevel() or 1) + 10)
-    s:SetPoint("TOPLEFT", panel, "TOPLEFT", 12, y - 2)
-    s:SetSize(w, STRIP_H)
-    s:SetAlpha(1)
-    local list = List()
-    for i, id in ipairs(list) do
-        local b = Btn(i)
-        b.itemId = id
-        b:SetAttribute("macrotext1", ("/use item:%d"):format(id))
-        b:ClearAllPoints()
-        b:SetPoint("TOPLEFT", s, "TOPLEFT", (i - 1) * STEP, 0)
-        b.icon:SetTexture(SI.GetItemIcon(id) or "Interface\\Icons\\INV_Misc_QuestionMark")
-        b:Show()
-        b.time:Show()
-    end
-    for i = #list + 1, #btns do
-        btns[i].itemId = nil
-        btns[i]:Hide()
-        btns[i].time:Hide()
-    end
-    addBtn:ClearAllPoints()
-    addBtn:SetPoint("TOPLEFT", s, "TOPLEFT", #list * STEP, 0)
-    addBtn:SetShown(#list < MAX)
-    strip.hint:SetWidth(math.max(40, w - (#list + 1) * STEP - 8))
-    strip.hint:SetShown(#list == 0)
-    s:Show()
-    F.RefreshCons()
-    return y - STRIP_H
-end
-
-function F.HideCons()
-    if not strip then return end
-    if picker then picker:Hide() end
-    if InCombatLockdown() then
-        pcall(strip.SetAlpha, strip, 0) -- harcban nem rejtheto: atlatszo, harc utan elrejtjuk
-        pendingLayout = true
-        return
-    end
-    strip:Hide()
-    Park()
-end
-
--- szovegek / szinek (harcban is): ido, darab, hianyzo buff piros
+-- Aurak ujraolvasasa (harcon kivul, legfeljebb masodpercenkent; force: azonnal), tanulas, es a
+-- buff emlekezteto Consumables soranak frissitese (NS.RefreshConsRow, a Buffs modul adja)
 local lastRead = 0
-function F.RefreshCons()
-    if not (strip and strip:IsShown()) then return end
-    if not InCombatLockdown() and GetTime() - lastRead >= 1 then
+function F.RefreshCons(force)
+    if not InCombatLockdown() and (force or GetTime() - lastRead >= 1) then
         lastRead = GetTime()
         ReadAuras()
         CheckLearn()
     end
-    for _, b in ipairs(btns) do
-        if b.itemId and b:IsShown() then
-            local st, left = F.ConsState(b.itemId)
-            local n = SI.GetItemCount(b.itemId)
-            b.count:SetText(n)
-            if n > 0 then b.count:SetTextColor(1, 1, 1) else b.count:SetTextColor(1, 0.3, 0.3) end
-            ApplyGuard(b) -- harcon kivul: zarolas (ujrahasznalas ellen) a buff ideje szerint
-            local dimmed = st == "missing" or n == 0
-            if b.icon.SetDesaturated then b.icon:SetDesaturated(dimmed) end
-            if st == "missing" then b.icon:SetVertexColor(1, 0.45, 0.45) else b.icon:SetVertexColor(1, 1, 1) end
-            -- zarolva (meg sokaig tart / eszel): halvany ikon, az ido latszik
-            b.icon:SetAlpha(b.blocked and 0.45 or 1)
-            if st == "active" then
-                local hex = left < 300 and S.HEX.WARN or S.HEX.GOOD
-                b.time:SetText("|cff" .. hex .. FmtLeft(left) .. "|r")
-            elseif st == "missing" then
-                b.time:SetText("|cffff4444" .. L["off"] .. "|r")
-            elseif st == "unknown" then
-                b.time:SetText("|cff999999?|r")
-            else
-                b.time:SetText("")
-            end
-            b.state = st
-        end
-    end
+    if NS.RefreshConsRow then NS.RefreshConsRow() end
 end
 
 ---------------------------------------------------------------------------
@@ -652,7 +588,6 @@ local ev = CreateFrame("Frame")
 ev:RegisterEvent("PLAYER_ENTERING_WORLD")
 ev:RegisterEvent("BAG_UPDATE_DELAYED")
 ev:RegisterEvent("PLAYER_REGEN_DISABLED")
-ev:RegisterEvent("PLAYER_REGEN_ENABLED")
 pcall(ev.RegisterUnitEvent, ev, "UNIT_SPELLCAST_SUCCEEDED", "player")
 pcall(ev.RegisterUnitEvent, ev, "UNIT_AURA", "player")
 ev:SetScript("OnEvent", function(_, event, a1)
@@ -666,35 +601,25 @@ ev:SetScript("OnEvent", function(_, event, a1)
         if a1 == "player" then C_Timer.After(0.3, function() F.ConsCheckBags() F.RefreshCons() end) end
     elseif event == "UNIT_AURA" then
         if a1 == "player" and not InCombatLockdown() then
-            lastRead = 0
-            F.RefreshCons()
-            if learning then CheckLearn() end
+            F.RefreshCons(true)
         end
     elseif event == "PLAYER_REGEN_DISABLED" then
-        -- meg nincs lockdown: levalasztjuk a panelrol (rejtve is), ugyanott marad a kepernyon
-        Park()
         if picker then picker:Hide() end
-    elseif event == "PLAYER_REGEN_ENABLED" then
-        if pendingLayout then
-            pendingLayout = false
-            if F.Viewing() then Relayout() elseif strip then strip:SetAlpha(1); strip:Hide(); Park() end
-        elseif strip and strip:IsShown() and F.Viewing() then
-            Relayout() -- vissza a panelra
-        end
     end
 end)
 
 -- Debug pillanatkep (Core\DebugLog.lua)
 NS.DebugSnapshot("farm", function(out)
     local l = List()
-    out[#out + 1] = ("Farm consumables: %d"):format(#l)
+    out[#out + 1] = ("Consumables: %d (guard %d min)"):format(#l, F.ConsGuardMin())
     local fd = FD()
     for _, id in ipairs(l) do
         local st, left = F.ConsState(id)
         local learned, lid, spell = BuffOf(id)
         local r = fd and fd.cons and fd.cons[id]
-        out[#out + 1] = ("  %s: %s%s | buff %s (%s) spell %s | bags %d | used %d"):format(tostring(id), st,
+        local blocked, why = F.ConsGuard(id)
+        out[#out + 1] = ("  %s: %s%s | buff %s (%s) spell %s | bags %d | used %d%s"):format(tostring(id), st,
             left and (" " .. FmtLeft(left)) or "", tostring(learned), tostring(lid), tostring(spell),
-            SI.GetItemCount(id), r and r.used or 0)
+            SI.GetItemCount(id), r and r.used or 0, blocked and (" | blocked: " .. tostring(why)) or "")
     end
 end)

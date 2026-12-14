@@ -1183,13 +1183,10 @@ function F.DrawPanel(panel, y, w, rh)
         y = y - step
     end
     for i = #lines + 1, #rows do rows[i]:Hide() end
-    -- consumables ikonsor (Planner\FarmConsumables.lua)
-    if F.DrawCons then y = F.DrawCons(panel, y, w) end
     return y
 end
 function F.HidePanelRows()
     for _, r in ipairs(rows) do r:Hide() end
-    if F.HideCons then F.HideCons() end
     -- quest modban a 3. stat doboz nem a farm tooltipje
     local b3 = NS.panel and NS.panel.statBoxes and NS.panel.statBoxes[3]
     if b3 and b3.qfFarmTip then b3:EnableMouse(false) end

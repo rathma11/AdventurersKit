@@ -2310,12 +2310,12 @@ test("farm session: per mob, pulls, loot attribution, consumables, net", functio
     W.player.xp, W.player.xpMax = 0, 100000
     W.player.auras = {}
     local c = NS.CharDB()
-    rawset(c, "farmCons", nil)
+    rawset(c, "consumables", nil)
     check(F.ConsAdd(13452), "add the elixir")
     check(F.ConsAdd(3928), "add the potion")
     eq(F.ConsAdd(13452), false, "no duplicates")
     eq(#F.ConsList(), 2, "two consumables, saved per character")
-    eq(rawget(c, "farmCons")[1], 13452, "in the character DB")
+    eq(rawget(c, "consumables")[1], 13452, "in the character DB")
     QuestFocusDB.buffLearn = QuestFocusDB.buffLearn or {}
     QuestFocusDB.buffLearnId = QuestFocusDB.buffLearnId or {}
     QuestFocusDB.buffLearn[13452], QuestFocusDB.buffLearnId[13452] = "Elixir of the Mongoose", 17538
@@ -2324,8 +2324,10 @@ test("farm session: per mob, pulls, loot attribution, consumables, net", functio
     local before = #W.chat
     SlashCmdList.QUESTFOCUS("farm start")
     eq(#W.chat, before, "start: nothing in chat (the missing buff shows on the icon)")
-    local strip, b1, b2 = F.consStrip, rawget(_G, "AdventurersKitFarmConsBtn1"), rawget(_G, "AdventurersKitFarmConsBtn2")
-    check(strip and strip:IsShown(), "consumables row shown in the farm view")
+    NS.RebuildBuffBar()
+    local b1, b2 = NS.BuffConsButtons[1], NS.BuffConsButtons[2]
+    check(NS.BuffAlertFrame:IsShown() and b1 and b1:IsShown(), "consumables row shown in the buff reminder")
+    check(F.consStrip == nil, "no icon strip in the farm panel any more")
     if not check(b1 and b2, "an icon per consumable") then return end
     eq(b1:GetAttribute("type1"), "macro", "left click: secure use")
     eq(b1:GetAttribute("macrotext1"), "/use item:13452", "uses the item")
@@ -2461,14 +2463,15 @@ test("farm session: per mob, pulls, loot attribution, consumables, net", functio
 
     -- right click on an icon (out of combat) removes it
     SlashCmdList.QUESTFOCUS("farm start")
-    b1 = rawget(_G, "AdventurersKitFarmConsBtn1")
+    NS.RebuildBuffBar()
+    b1 = NS.BuffConsButtons[1]
     W.FireScript(b1, "PostClick", "RightButton")
     eq(#F.ConsList(), 1, "right click removed one")
     SlashCmdList.QUESTFOCUS("farm stop")
     F.SummaryFrame():Hide()
 
     rawset(_G, "Auctionator", nil)
-    rawset(c, "farmCons", nil)
+    rawset(c, "consumables", nil)
     QuestFocusDB.buffLearn[13452], QuestFocusDB.buffLearnId[13452] = nil, nil
     W.units.nameplate1, W.units.nameplate2 = nil, nil
     W.loot, W.items, W.itemInfo, W.player.auras = {}, nil, nil, {}
@@ -2480,7 +2483,7 @@ end)
 test("farm session: consumable buff learned on first use", function()
     local F = NS.Farm
     local c = NS.CharDB()
-    rawset(c, "farmCons", nil)
+    rawset(c, "consumables", nil)
     W.items = { [9999] = 3 }
     W.player.auras = {}
     QuestFocusDB.buffLearn = QuestFocusDB.buffLearn or {}
@@ -2500,49 +2503,71 @@ test("farm session: consumable buff learned on first use", function()
     eq(rawget(c, "farm").cons[9999].used, 1, "counted as used")
     SlashCmdList.QUESTFOCUS("farm stop")
     F.SummaryFrame():Hide()
-    rawset(c, "farmCons", nil)
+    rawset(c, "consumables", nil)
     QuestFocusDB.buffLearn[9999], QuestFocusDB.buffLearnId[9999] = nil, nil
     W.items, W.player.auras = nil, {}
 end)
 
--- The consumable strip holds secure buttons: anchored to the panel (even hidden) it makes the panel
--- protected in combat, so paging with the arrows in combat couldn't resize it (squashed layout).
--- It may hang on the panel only while it shows there out of combat.
-test("farm session: consumable strip never pins the panel in combat", function()
+-- Consumables live in the buff reminder (Consumables row): the old farm list is migrated, the row
+-- shows whenever consumables are set (Options: only when one is missing), the + button adds; in combat
+-- the reminder (secure buttons) lets go of the panel, so the farm panel can still page / resize.
+test("consumables: row in the buff reminder", function()
     local F = NS.Farm
     local c = NS.CharDB()
-    rawset(c, "farmCons", nil)
+    rawset(c, "consumables", nil)
+    rawset(c, "farmCons", { 9999 })
     W.items = { [9999] = 3 }
-    local function onPanel(f)
-        for _, p in ipairs(f.__pts or {}) do if p[2] == NS.panel then return true end end
-        return false
-    end
-    F.ConsAdd(9999)
+    W.player.auras = {}
+    QuestFocusDB.buffLearn = QuestFocusDB.buffLearn or {}
+    QuestFocusDB.buffLearnId = QuestFocusDB.buffLearnId or {}
+    QuestFocusDB.buffLearn[9999], QuestFocusDB.buffLearnId[9999] = "Well Fed", 24799
+    eq(F.ConsList()[1], 9999, "old farm consumables list migrated")
+    eq(rawget(c, "farmCons"), nil, "old key dropped")
+    eq(rawget(c, "consumables")[1], 9999, "kept per character")
+    F.RefreshCons(true)
+    NS.RebuildBuffBar()
+    local alert, b = NS.BuffAlertFrame, NS.BuffConsButtons[1]
+    check(alert:IsShown() and b and b:IsShown() and b.itemId == 9999, "row shown without a farm session")
+    eq(b:GetAttribute("macrotext1"), "/use item:9999", "secure use")
+    eq(b.time:GetText(), "|cffff4444off|r", "missing: red off")
+    check(NS.BuffConsAdd and NS.BuffConsAdd:IsShown(), "+ button in the row")
+    W.FireScript(NS.BuffConsAdd, "OnEnter")
+    check(contains(table.concat(GameTooltip.__lines or {}, "\n"), "Add consumable"), "+ tooltip")
+    GameTooltip:Hide()
+    -- all on: still shown (default), hidden with "only when missing"
+    W.player.auras = { { name = "Well Fed", spellId = 24799, expires = W.time + 1800, duration = 1800 } }
+    F.RefreshCons(true)
+    NS.RebuildBuffBar()
+    check(b:IsShown() and contains(b.time:GetText(), "30m"), "active: time left under the icon")
+    QuestFocusDB.consOnlyMissing = true
+    NS.RebuildBuffBar()
+    check(not b:IsShown(), "only when missing: hidden while all are on")
+    QuestFocusDB.consOnlyMissing = nil
+    NS.RebuildBuffBar()
+    check(b:IsShown(), "shown again")
+    -- the farm panel: no icon strip, the counting rows stay
     SlashCmdList.QUESTFOCUS("farm start")
-    local s = F.consStrip
-    if not check(s and s:IsShown(), "strip shown in the farm view") then return end
-    check(onPanel(s), "out of combat it follows the panel")
-    F.SetView(false) -- next arrow: quest view
-    check(not s:IsShown(), "hidden in the quest view")
-    check(not onPanel(s), "hidden strip let go of the panel")
+    check(F.consStrip == nil and F.DrawCons == nil, "no strip in the farm panel")
+    check(contains(table.concat(F.PanelLines(F.Totals(), rawget(c, "farm")), "\n"), "Consumables:"), "farm panel: consumables row")
+    -- combat: the reminder lets go of the panel (else the panel would be protected)
     W.Fire("PLAYER_REGEN_DISABLED"); W.inCombat = true
-    F.SetView(true) -- back arrow in combat
-    check(not onPanel(s), "in combat: still not on the panel")
-    F.SetView(false)
-    check(not onPanel(s), "paging again in combat")
+    local onPanel = false
+    for _, p in ipairs(alert.__pts or {}) do if p[2] == NS.panel then onPanel = true end end
+    check(not onPanel and not alert:IsShown(), "combat: reminder hidden, not on the panel")
+    F.SetView(false); F.SetView(true) -- paging in combat
     W.inCombat = false; W.Fire("PLAYER_REGEN_ENABLED")
-    F.SetView(true)
-    check(s:IsShown() and onPanel(s), "after combat: back on the panel")
-    W.Fire("PLAYER_REGEN_DISABLED"); W.inCombat = true
-    check(not onPanel(s), "shown strip detached when combat starts")
-    F.SetView(false)
-    eq(s:GetAlpha(), 0, "in combat it can't hide: transparent")
-    W.inCombat = false; W.Fire("PLAYER_REGEN_ENABLED")
-    check(not s:IsShown() and not onPanel(s), "after combat: hidden, off the panel")
+    NS.RebuildBuffBar()
+    check(alert:IsShown() and b:IsShown(), "after combat: back")
+    -- right click removes it; an empty list: no row
+    W.FireScript(b, "PostClick", "RightButton")
+    eq(#F.ConsList(), 0, "right click removed it")
+    NS.RebuildBuffBar()
+    check(not b:IsShown(), "no consumables: no row")
     SlashCmdList.QUESTFOCUS("farm stop")
     F.SummaryFrame():Hide()
-    rawset(c, "farmCons", nil)
-    W.items = nil
+    rawset(c, "consumables", nil)
+    QuestFocusDB.buffLearn[9999], QuestFocusDB.buffLearnId[9999] = nil, nil
+    W.items, W.player.auras = nil, {}
 end)
 
 -- Summary window: wider default, bottom-right grip resizes it (bounds), the size is saved, the rows
@@ -2592,7 +2617,7 @@ end)
 test("farm session: consumable reuse guard", function()
     local F = NS.Farm
     local c = NS.CharDB()
-    rawset(c, "farmCons", nil)
+    rawset(c, "consumables", nil)
     QuestFocusDB.farmConsGuard = nil
     W.items = { [9999] = 5 }
     W.player.auras = {}
@@ -2603,7 +2628,8 @@ test("farm session: consumable reuse guard", function()
     local before = #W.chat
     SlashCmdList.QUESTFOCUS("farm start")
     eq(#W.chat, before, "start: nothing in chat")
-    local b = rawget(_G, "AdventurersKitFarmConsBtn1")
+    NS.RebuildBuffBar()
+    local b = NS.BuffConsButtons[1]
     if not check(b and b.itemId == 9999, "food icon") then return end
     eq(F.ConsGuardMin(), 5, "default: 5 minutes")
     local function refresh() F.ConsReadAuras(); F.RefreshCons() end
@@ -2649,7 +2675,7 @@ test("farm session: consumable reuse guard", function()
     check(b.blocked and b:GetAttribute("type1") == nil, "after combat: blocked")
     SlashCmdList.QUESTFOCUS("farm stop")
     F.SummaryFrame():Hide()
-    rawset(c, "farmCons", nil)
+    rawset(c, "consumables", nil)
     QuestFocusDB.farmConsGuard = nil
     QuestFocusDB.buffLearn[9999], QuestFocusDB.buffLearnId[9999] = nil, nil
     W.items, W.player.auras = nil, {}
