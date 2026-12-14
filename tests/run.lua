@@ -2085,17 +2085,13 @@ test("farm session: totals, pause, summary", function()
     check(contains(table.concat(GameTooltip.__lines or {}, "\n"), "Net (sell on AH)"), "stat box 3 hover: breakdown")
     GameTooltip:Hide()
 
-    -- stop: summary window + one line in chat, panel back to quests
+    -- stop: summary window (no chat summary), panel back to quests
     local before = #W.chat
     W.player.level = level + 1
     SlashCmdList.QUESTFOCUS("farm stop")
     check(not F.IsRunning(), "stopped")
     check(not F.Viewing(), "farm view ends with the session")
-    local sawSummary = false
-    for i = before + 1, #W.chat do
-        if contains(W.chat[i], "Farm session: ") and contains(W.chat[i], "3 kills") then sawSummary = true end
-    end
-    check(sawSummary, "one-line summary in chat")
+    eq(#W.chat, before, "nothing printed to chat on stop (the summary window opens)")
     local sf = F.SummaryFrame()
     check(sf and sf:IsShown(), "summary window shown")
     local sum = table.concat(F.SummaryLines(fd), "\n")
@@ -2105,17 +2101,10 @@ test("farm session: totals, pause, summary", function()
         "Net (sell on AH): ", "Net (vendor all): ", ": |cff999999Total|r | |cff999999Per hour|r" }) do
         check(contains(sum, want), "summary: " .. want)
     end
-    check(not contains(sum, "Gold per hour") and not contains(sum, "XP per hour"), "summary: no rates mixed into totals")
-    -- chat: first the session totals (no /h), then a separate per hour line in a fixed format
-    local totalLine, rateLine
-    for i = before + 1, #W.chat do
-        if contains(W.chat[i], "Farm session: ") then totalLine = W.chat[i] end
-        if contains(W.chat[i], "Per hour: ") then rateLine = W.chat[i] end
-    end
-    check(totalLine and not contains(totalLine, "/h") and not contains(totalLine, "per hour")
-        and contains(totalLine, "(vendor) / ") and contains(totalLine, "(AH)"), "chat: totals line without rates")
-    check(rateLine and contains(rateLine, " XP, ") and contains(rateLine, " kills, looted gold ")
-        and contains(rateLine, "(vendor) / ") and contains(rateLine, "(AH)"), "chat: separate per hour line")
+    check(not contains(sum, "Gold per hour") and not contains(sum, "XP per hour:"), "summary: no rates mixed into totals")
+    -- the debug log keeps a plain one-line summary (F.ChatLine): totals, then per hour
+    local dbgLine = F.ChatLine(fd)
+    check(contains(dbgLine, "Farm session: ") and contains(dbgLine, "Per hour: "), "debug line: totals and per hour")
     local a, b = F.ChatLines(fd)
     eq(F.PerHour({ elapsed = 1800 }, 100), 200, "per hour rate")
     eq(F.PerHour({ elapsed = 30 }, 100), nil, "no rate under a minute")
@@ -2409,7 +2398,7 @@ test("farm session: per mob, pulls, loot attribution, consumables, net", functio
     eq(ps.avgXP, 2300, "XP per pull")
     eq(ps.money, 8000, "loot money per pull")
     check(ps.time >= 19 and ps.time <= 21, "time in combat ~20 s, got " .. tostring(ps.time))
-    check(ps.xpMin and math.abs(ps.xpMin - 4600 / (ps.time / 60)) < 1, "XP per minute in combat")
+    check(ps.xpCombatH and math.abs(ps.xpCombatH - 4600 / (ps.time / 3600)) < 1, "XP per hour in combat")
     check(contains(table.concat(F.PanelLines(F.Totals(), fd), "\n"), "2 pulls, avg 2.0, biggest 3"), "pulls on the kill row")
 
     -- consumables cost: AH price (Auctionator) for the elixir, vendor price for the potion
@@ -2440,12 +2429,12 @@ test("farm session: per mob, pulls, loot attribution, consumables, net", functio
     eq(F.MobStats(rawget(c, "farm"))[1].n, 3, "per mob data survives a reload")
     eq(#rawget(c, "farm").pullList, 2, "pulls survive a reload")
 
-    -- stop: summary window and chat
+    -- stop: summary window, nothing in chat
     before = #W.chat
     SlashCmdList.QUESTFOCUS("farm stop")
     local sum = table.concat(F.SummaryLines(fd), "\n")
     for _, want in ipairs({ "Scarlet Defender x3 (51-53): avg 1,200 XP", "Scarlet Sentry x1: avg 1,000 XP", "PULLS",
-        "Pulls: 2", "Biggest pull: 3 mobs", "XP per pull: 2,300", "Time in combat", "XP per minute in combat",
+        "Pulls: 2", "Biggest pull: 3 mobs", "XP per pull: 2,300", "Time in combat", "XP per hour in combat",
         "CONSUMABLES", "Elixir of the Mongoose]|h|r x1", "Superior Healing Potion]|h|r x2", "Consumables spent", "NET",
         "Loot value (AH)", "Loot value (vendor)", "Net (sell on AH)", "Net (vendor all)" }) do
         check(contains(sum, want), "summary: " .. want)
@@ -2453,11 +2442,7 @@ test("farm session: per mob, pulls, loot attribution, consumables, net", functio
     local secs = {}
     for _, e in ipairs(F.SummaryData(fd)) do if e.sec then secs[#secs + 1] = e.sec end end
     eq(table.concat(secs, ","), "TIME AND XP,KILLS,PULLS,LOOT,CONSUMABLES,NET,TOTAL AND PER HOUR", "summary groups")
-    local chat = table.concat(W.chat, "\n", before + 1)
-    check(contains(chat, "Pulls: 2, avg 2.0 mobs, biggest 3"), "chat: pulls")
-    check(contains(chat, "Net (sell on AH): ") and contains(chat, "| Net (vendor all): ")
-        and contains(chat, "1x |cffffffff|Hitem:13452"), "chat: both nets and consumables used")
-    check(contains(chat, "Scarlet Defender x3 (51-53): avg 1,200 XP"), "chat: per mob line")
+    eq(#W.chat, before, "no chat summary on stop")
     local sf = F.SummaryFrame()
     check(sf.scroll and sf.child, "summary content scrolls")
     local mhit

@@ -622,7 +622,7 @@ function F.PullStats(fd)
         s.avgMobs = s.mobs / s.count
         s.avgXP = s.xp / s.count
     end
-    if s.time >= 1 then s.xpMin = s.xp / (s.time / 60) end
+    if s.time >= 1 then s.xpCombatH = s.xp / (s.time / 3600) end -- XP per ora harcban
     return s
 end
 
@@ -1123,7 +1123,7 @@ local function TopItemsTooltip(owner)
             Section(tt, L["Pulls"])
             Row(tt, L["Pulls"], Num(ps.count) .. "  " .. Col(C_RATE, (L["avg %.1f mobs"]):format(ps.avgMobs)))
             Row(tt, L["Biggest pull"], (L["%d mobs"]):format(ps.biggest.n))
-            if ps.xpMin then Row(tt, L["XP per minute in combat"], Num(ps.xpMin)) end
+            if ps.xpCombatH then Row(tt, L["XP per hour in combat"], Num(ps.xpCombatH)) end
         end
         return t.net and (L["Net gold change (vendor, quests, repairs too): %s"]):format(F.FormatMoney(t.net)) or nil
     end)
@@ -1297,7 +1297,7 @@ function F.SummaryData(fd)
             row(L["Loot per pull"], F.FormatMoney(ps.money / ps.count) .. "  " .. dim((L["%.1f items"]):format(ps.items / ps.count)), true)
         end
         row(L["Time in combat"], F.FormatTime(ps.time))
-        row(L["XP per minute in combat"], ps.xpMin and Num(ps.xpMin) or dim("-"), true)
+        row(L["XP per hour in combat"], ps.xpCombatH and Num(ps.xpCombatH) or dim("-"), true)
         div()
     end
 
@@ -1392,49 +1392,6 @@ end
 function F.ChatLine(fd)
     local a, b = F.ChatLines(fd)
     return a .. (b ~= "" and (" | " .. b) or "")
-end
-
--- Tovabbi chat sorok (rovid): pullok, consumables + tiszta haszon, a 3 legtobbet olt mob
-function F.ChatExtraLines(fd)
-    fd = fd or DB()
-    local t = fd and F.Totals(fd)
-    if not t then return {} end
-    local out = {}
-    local ps = F.PullStats(fd)
-    if ps.count > 0 then
-        out[#out + 1] = (L["Pulls: %d, avg %.1f mobs, biggest %d, %s XP per pull, %s XP/min in combat"]):format(
-            ps.count, ps.avgMobs, ps.biggest.n, Num(ps.avgXP), ps.xpMin and Num(ps.xpMin) or "-")
-    end
-    local parts = {}
-    for _, c in ipairs(t.cons.list) do
-        if c.used > 0 then parts[#parts + 1] = c.used .. "x " .. c.link end
-    end
-    -- tiszta haszon: AH-n eladva es mindent vendorolva (osszeg, ora rata), utana a consumables
-    local function m(v) return v and F.FormatMoney(v) or "-" end
-    local netLine
-    if t.profitAH then
-        netLine = (L["Net (sell on AH): %s, %s/h | Net (vendor all): %s, %s/h"]):format(
-            m(t.profitAH), m(t.profitAHH), m(t.profitV), m(t.profitVH))
-    else
-        netLine = (L["Net (vendor all): %s, %s/h"]):format(m(t.profitV), m(t.profitVH))
-    end
-    if #t.cons.list > 0 or t.consCost > 0 then
-        netLine = netLine .. (L[" (consumables -%s%s)"]):format(F.FormatMoney(t.consCost),
-            #parts > 0 and (": " .. table.concat(parts, ", ")) or "")
-    end
-    out[#out + 1] = netLine
-    for i, m in ipairs(F.MobStats(fd)) do
-        if i > 3 then break end
-        out[#out + 1] = "  " .. F.MobLabel(m) .. ": " .. F.MobLine(m)
-    end
-    return out
-end
-
-local function PrintSummary(fd)
-    local a, b = F.ChatLines(fd)
-    NS.Print(a)
-    NS.Print(b)
-    for _, l in ipairs(F.ChatExtraLines(fd)) do NS.Print(l) end
 end
 
 local SUM_W, ROW_H = 400, 15
@@ -1787,7 +1744,8 @@ function F.Stop()
     F.CombatEnd(fd)
     Accumulate()
     NS.Debug("farm", "session stopped: %s", NS.DebugPlain(F.ChatLine(fd)))
-    PrintSummary(fd)
+    -- nincs chat osszegzo (zavaro volt): az osszegzo ablak nyilik; ha az ki van kapcsolva, egy rovid sor
+    if QuestFocusDB and QuestFocusDB.noFarmSummary then NS.Print(L["Farm session stopped."]) end
     fd.running, fd.view = false, nil
     EnsureTicker()
     UpdateButton()
@@ -1861,7 +1819,7 @@ function F.Command(arg)
     elseif arg == "pause" or arg == "resume" then
         if (arg == "pause") ~= (F.IsPaused() and true or false) then F.TogglePause() end
     elseif arg == "reset" then
-        if F.IsRunning() then Accumulate() PrintSummary() end
+        if F.IsRunning() then F.CombatEnd(DB()) Accumulate() end
         F.Start()
     else
         NS.Print(L["  /ak farm - start / stop a farm session; /ak farm pause | resume | reset | show | ping"])
