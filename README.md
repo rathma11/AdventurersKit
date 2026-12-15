@@ -13,30 +13,34 @@ which quest item is in your bags, and how well a farming spot pays.
 ## Features
 
 ### Quest focus and targeting
-- **Quest panel:** the focused quest with its objectives, time left and pace, the other quests nearby and your route.
+- **Quest panel:** the focused quest with its objectives, time left and pace, the other quests nearby and your route. After a turn-in the next quest is focused for you, and the panel can be minimized.
 - **AKit macro:** one key targets a living quest mob of your objectives (and of quests nearby), and keeps a living enemy you clicked.
-- **Nameplate mode:** with enemy nameplates on, the macro picks a quest mob nobody has tapped.
-- **Zone focus:** only the current zone's quests in the tracker (`/ak zone`).
+- **Nameplate mode:** with enemy nameplates on, the macro picks a quest mob nobody has tapped, and still finds mobs by name when they are too far away for a nameplate.
+- **Zone focus:** only the current zone's quests in the tracker (`/ak zone`), saved per character.
 
 ### Markers, route and travel
-- **Markers:** the built-in arrow or a TomTom waypoint to the nearest spot of the current objective; empty spawn points are skipped for 5 minutes.
+- **Markers:** the built-in arrow or a TomTom waypoint to the nearest spot of the current objective; a nearby turn-in or objective comes before a far one, and empty spawn points are skipped for 5 minutes.
+- **Quest objects on the ground:** crates and similar objects are learned as you loot them, and the arrow leads to the nearest one you haven't looted yet.
 - **◀ ▶ stepping** through the route, with skip rules for quests you want to leave for later.
 - **Route and next zone:** your quests in nearest-next order, and where to go next ("Hearth back" when that is fastest).
-- **Travel planning** with boats, zeppelins, the tram and the Hearthstone, including WoW: Forever's own routes.
+- **Travel planning** with boats, zeppelins, the tram, the Hearthstone and flight paths, including WoW: Forever's own routes. Open a flight master's map once, and the addon tells you when flying is faster and points to the flight master.
 
 ### Pace, escorts and pickups
-- **Pace:** your kill pace is learned (per group size) and every quest gets a time-left estimate.
+- **Pace:** your kill pace is learned (per group size) and gives the focused quest a time-left estimate.
 - **Escort quests:** the escort's health and destination, and the macro targets whatever attacks it.
 - **Quest nearby popup:** a quest you can pick up close by, with its distance.
 
 ### Towns and dungeons
-- **City list:** quests to pick up in town (XP, chain step, dungeon tags), errands (repair, ammo, XP food, full bags) and directions to the bank, auction house, flight master, inn, trainers.
+- **City list:** quests to pick up in town (XP, chain step, dungeon tags), errands (repair, ammo, XP food, full bags, quest items left in the bank) and directions to the bank, auction house, flight master, inn, trainers. It remembers vendors Questie doesn't know.
 - **Dungeon list:** the dungeons for your level (WoW: Forever's own dungeons included, multi-wing dungeons split by wing) with their quests.
 
 ### Modules
-- **Buffs:** reminder for sleeping bag, XP food, weapon enchants (stones, oils, poisons, imbues), class buffs and tracking; bag space, repair and "vendor nearby" warnings.
+- **Buffs:** reminder for sleeping bag, XP food (any XP food in your bags), weapon enchants (stones, oils, poisons, imbues), class buffs, tracking and buffs you add yourself; bag space, repair and "vendor nearby" warnings.
+- **Consumables:** pick your flasks, elixirs, scrolls and food in Options > Buffs. The buff reminder shows what is missing, uses it with a click and protects you from using one again too early.
 - **Bags:** quest item list next to the bags (Bagnon highlight), use buttons with a key binding, `/ak junk` for leftovers.
-- **Farm session:** time, XP per hour and ETA to level (rested XP counted), kills, gold and item value (AH price when available), and a summary at the end.
+- **Bank:** with the bank open, move quest items or a whole equipment set to the bank and back in one click, and get a reminder when a quest needs an item you left there.
+- **Farm session:** time, XP per hour and ETA to level (rested XP counted), kills, gold and item value (AH price when available), with pause and stop buttons and an automatic pause when you log out. The summary shows totals and per hour values, kills per mob, pull sizes, consumable costs and net profit.
+- **AKPull macro:** during a farm session, one key pings the next group of the mobs you are farming.
 - **Auction house:** a Quest items tab with the items your quests still need and their cheapest price.
 
 ### Settings
@@ -54,6 +58,7 @@ which quest item is in your bags, and how well a farming spot pays.
 | `/ak city` | city list |
 | `/ak dungeon` | dungeon list |
 | `/ak farm [stop \| pause \| resume \| reset]` | farm session |
+| `/ak farm ping [on \| off \| 2-8]` | AKPull macro, smallest group size |
 | `/ak bags \| junk` | quest item list, destroy leftover quest items |
 | `/ak export \| import` | share settings |
 | `/ak notes` | release notes |
@@ -67,6 +72,7 @@ which quest item is in your bags, and how well a farming spot pays.
 1. Install **Questie** and Adventurer's Kit (three folders: `AdventurersKit`, `AdventurersKit_Bags`, `AdventurersKit_Buffs`). The Bags and Buffs modules are optional.
 2. In game, open the quest log and click a quest. This creates the **AKit** macro.
 3. Type `/macro`, find **AKit** under General Macros and drag it to an action bar. Press it to target your quest mobs.
+4. For farming, start a farm session. This creates the **AKPull** macro, which you can drag to an action bar the same way.
 
 ## Requirements
 - **Required:** [Questie](https://www.curseforge.com/wow/addons/questie) (the quest database).
