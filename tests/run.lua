@@ -2725,6 +2725,71 @@ test("consumables: item cooldown spiral, grouped by kind, per-item lockout", fun
     NS.RebuildBuffBar()
 end)
 
+-- Required level: a listed item above your level is not missing, can't be clicked (grey "Lvl N"), doesn't
+-- keep the row up; the toggle list greys such bag items out and won't add them; level up: usable.
+test("consumables: required level", function()
+    local F = NS.Farm
+    local c = NS.CharDB()
+    rawset(c, "consumables", nil)
+    local lvl = W.player.level
+    W.player.level = 20
+    W.items = { [5555] = 2, [8888] = 2, [4444] = 1 }
+    W.itemSub = { [5555] = 2, [8888] = 2, [4444] = 2 }
+    W.itemMinLevel = { [5555] = 30, [4444] = 40 }
+    W.player.auras = {}
+    QuestFocusDB.buffLearn = QuestFocusDB.buffLearn or {}
+    QuestFocusDB.buffLearnId = QuestFocusDB.buffLearnId or {}
+    QuestFocusDB.buffLearn[5555], QuestFocusDB.buffLearnId[5555] = "Elixir of Agility", 11328
+    QuestFocusDB.buffLearn[8888], QuestFocusDB.buffLearnId[8888] = "Elixir of Giants", 11405
+    rawset(c, "consumables", { 5555 }) -- e.g. migrated from another character's list
+    F.RefreshCons(true)
+    NS.RebuildBuffBar()
+    eq(NS.BuffConsRowIds(), nil, "only a too-high item: no row")
+    F.ConsAdd(8888)
+    F.RefreshCons(true)
+    NS.RebuildBuffBar()
+    eq(table.concat(NS.BuffConsRowIds() or {}, ","), "8888,5555", "the usable one first, the too-high one at the end")
+    local hb
+    for _, x in ipairs(NS.BuffConsButtons) do if x:IsShown() and x.itemId == 5555 then hb = x end end
+    if not check(hb, "too-high icon shown dimmed") then return end
+    check(hb.blocked and hb.blockWhy == "level", "not clickable")
+    eq(hb:GetAttribute("type1"), nil, "no secure use")
+    eq(hb.time:GetText(), "|cff999999Lvl 30|r", "Lvl 30 under the icon")
+    W.FireScript(hb, "OnEnter")
+    check(contains(table.concat(GameTooltip.__lines or {}, "\n"), "Requires level 30"), "tooltip says the level")
+    GameTooltip:Hide()
+    -- the toggle list: a too-high bag item is greyed out and can't be added
+    local CC = rawget(_G, "C_Container")
+    local realNum, realId = CC.GetContainerNumSlots, CC.GetContainerItemID
+    CC.GetContainerNumSlots = function(bag) return bag == 0 and 1 or 0 end
+    CC.GetContainerItemID = function() return 4444 end
+    W.itemClass = { [4444] = 0 }
+    F.ConsShowPicker(UIParent)
+    local p4
+    for _, p in ipairs(F.ConsPickButtons) do if p:IsShown() and p.itemId == 4444 then p4 = p end end
+    if check(p4 and p4.req == 40, "bag item marked with its level") then
+        eq(p4.tex:GetAlpha(), 0.4, "greyed out")
+        p4:Click()
+        eq(#F.ConsList(), 2, "not added")
+    end
+    F.ConsPicker():Hide()
+    CC.GetContainerNumSlots, CC.GetContainerItemID = realNum, realId
+    W.itemClass = nil
+    -- level up: the elixir becomes usable (missing, clickable)
+    W.player.level = 30
+    W.Fire("PLAYER_LEVEL_UP", 30)
+    W.Advance(1, 0.5)
+    for _, x in ipairs(NS.BuffConsButtons) do if x:IsShown() and x.itemId == 5555 then hb = x end end
+    check(not hb.blocked and hb:GetAttribute("type1") == "macro", "after level up: clickable")
+    eq(hb.time:GetText(), "|cffff4444off|r", "and missing")
+    W.player.level = lvl
+    rawset(c, "consumables", nil)
+    QuestFocusDB.buffLearn[5555], QuestFocusDB.buffLearnId[5555] = nil, nil
+    QuestFocusDB.buffLearn[8888], QuestFocusDB.buffLearnId[8888] = nil, nil
+    W.items, W.itemSub, W.itemMinLevel, W.player.auras = nil, nil, nil, {}
+    NS.RebuildBuffBar()
+end)
+
 -- Reuse guard: a consumable icon does not use the item again while its buff has N+ minutes left
 -- (Options, default 5, 0 = off), while you eat, or for a few seconds after a click. The secure button
 -- loses its "type1" out of combat; the icon is dimmed, a click says why.

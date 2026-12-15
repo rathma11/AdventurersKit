@@ -715,10 +715,10 @@ def("C_Item", {
         local o = W.itemInfo and W.itemInfo[tonumber(id) or tonumber(tostring(id):match("item:(%d+)"))]
         if o == false then return nil end
         if o then
-            return o[1], "|cffffffff|Hitem:" .. tostring(id) .. "|h[" .. o[1] .. "]|h|r", 1, 1, 1, "Trade Goods",
+            return o[1], "|cffffffff|Hitem:" .. tostring(id) .. "|h[" .. o[1] .. "]|h|r", 1, 1, W.itemMinLevel and W.itemMinLevel[tonumber(id)] or 1, "Trade Goods",
                 "Trade Goods", 20, "", 134400, o[2], 7, 0, o[3] or 0
         end
-        return "Item " .. tostring(id), nil, 1, 1, 1, "Consumable", "Food & Drink", 20, "", 134400
+        return "Item " .. tostring(id), nil, 1, 1, W.itemMinLevel and W.itemMinLevel[tonumber(id)] or 1, "Consumable", "Food & Drink", 20, "", 134400
     end,
     -- W.itemClass[id] = classID (12 = quest item) overrides the 6th return
     GetItemInfoInstant = function(id) return id, "Consumable", "Food & Drink", "", 134400, W.itemClass and W.itemClass[id] or 0, W.itemSub and W.itemSub[id] or 5 end,

@@ -456,6 +456,12 @@ local function FindItem(slot)
     findCache[slot.key] = { gen = itemGen, set = set, id = id }
     return id
 end
+-- az item szint kovetelmenye most meg tul magas (bagbol valasztaskor kihagyjuk)
+local function AboveMyLevel(iid)
+    local ok, lvl = pcall(function() return select(5, GetItemInfo(iid)) end)
+    return (ok and tonumber(lvl) or 0) > (UnitLevel("player") or 0)
+end
+
 FindItemRaw = function(slot)
     local id = DB().buffItems[slot.key]
     if id and (not slot.hand or ItemFitsWeapon(id, slot.hand)) then return id end
@@ -465,7 +471,7 @@ FindItemRaw = function(slot)
             local iid = GetItemID(bag, s)
             local name = iid and GetItemInfo(iid)
             if iid and not name then awaitingInfo = true end -- meg nincs betoltve: GET_ITEM_INFO_RECEIVED-re ujra
-            if name and (not slot.hand or ItemFitsWeapon(iid, slot.hand)) and SlotMatches(slot, iid, name) then
+            if name and (not slot.hand or ItemFitsWeapon(iid, slot.hand)) and SlotMatches(slot, iid, name) and not AboveMyLevel(iid) then
                 return iid
             end
         end
@@ -1498,7 +1504,7 @@ local function UpdateConsRow()
     for _, b in ipairs(consBtns) do
         if b:IsShown() and b.itemId then
             n = n + 1
-            if FC.ConsUpdateButton(b) == "missing" then missing = missing + 1 end
+            if FC.ConsUpdateButton(b) == "missing" and b.blockWhy ~= "level" then missing = missing + 1 end
         end
     end
     local cooling = false
@@ -1960,6 +1966,7 @@ ev:RegisterEvent("UNIT_INVENTORY_CHANGED")
 ev:RegisterEvent("GET_ITEM_INFO_RECEIVED")
 pcall(ev.RegisterEvent, ev, "SPELL_DATA_LOAD_RESULT") -- a Well Fed leirasa betoltott: ujra nezzuk
 ev:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
+ev:RegisterEvent("PLAYER_LEVEL_UP") -- az uj szinttol hasznalhato itemek (kaja, elixir...)
 -- talent valtas / respec / kettos spec csere: a spec sorok (pl. Righteous Fury) ujra
 -- (nem minden kliensen letezik mindegyik esemeny: vedetten)
 local SPEC_EVENTS = { CHARACTER_POINTS_CHANGED = true, PLAYER_TALENT_UPDATE = true, ACTIVE_TALENT_GROUP_CHANGED = true,
@@ -2010,6 +2017,13 @@ ev:SetScript("OnEvent", function(_, event, unit)
         for _, s in ipairs(SLOTS) do if s.spec then dismissed[s.key] = nil end end
         Soon()
         if NS.RefreshBuffList then C_Timer.After(0.6, NS.RefreshBuffList) end
+    elseif event == "PLAYER_LEVEL_UP" then
+        -- UnitLevel kicsit kesik: kesobb nezzuk ujra a taskat
+        C_Timer.After(0.5, function()
+            itemGen = itemGen + 1
+            if NS.ClearFoodCache then NS.ClearFoodCache() end
+            Rebuild()
+        end)
     elseif event == "BAG_UPDATE_DELAYED" then
         itemGen = itemGen + 1
         if NS.ClearFoodCache then NS.ClearFoodCache() end
@@ -2324,7 +2338,7 @@ NS.BuffAlternatives = function(slot)
             for s = 1, (GetSlots(bag) or 0) do
                 local iid = GetItemID(bag, s)
                 local name = iid and not seen[iid] and GetItemInfo(iid)
-                if name and (not slot.hand or ItemFitsWeapon(iid, slot.hand)) and SlotMatches(slot, iid, name) then
+                if name and (not slot.hand or ItemFitsWeapon(iid, slot.hand)) and SlotMatches(slot, iid, name) and not AboveMyLevel(iid) then
                     seen[iid] = true; out[#out + 1] = { kind = "item", id = iid }
                 end
             end

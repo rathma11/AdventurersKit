@@ -122,7 +122,20 @@ function F.ConsGuardMin()
 end
 
 -- zarolva? -> true, ok ("active" / "eating" / "used"), hatralevo mp
+-- Az item szint kovetelmenye (GetItemInfo 5.); 0, ha nincs / meg nincs betoltve. Tul magas: meg nem
+-- hasznalhato (masik karakteren vetted fel, atvett lista): nem hianyzik, nem kattinthato, szintlepeskor el.
+function F.ConsReqLevel(id)
+    local get = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+    local ok, lvl = pcall(function() return select(5, get(id)) end)
+    return ok and tonumber(lvl) or 0
+end
+function F.ConsTooHigh(id)
+    local req = F.ConsReqLevel(id)
+    return req > (UnitLevel("player") or 0), req
+end
+
 function F.ConsGuard(id)
+    if id and F.ConsTooHigh(id) then return true, "level", nil end
     local n = F.ConsGuardMin()
     if n <= 0 or not id then return false end
     if justUsed[id] and GetTime() - justUsed[id] < JUST_USED then return true, "used", nil end
@@ -341,6 +354,11 @@ local function AddFromCursor()
     local kind, itemId = GetCursorInfo()
     if kind ~= "item" or not itemId then return false end
     ClearCursor()
+    local high, req = F.ConsTooHigh(itemId)
+    if high then
+        NS.Loud(NS.Print, (L["%s: requires level %d."]):format(select(2, SI.GetItemInfo(itemId)) or ("item:" .. itemId), req))
+        return true
+    end
     local ok, why = F.ConsAdd(itemId)
     if not ok and why == "max" then NS.Loud(NS.Print, (L["At most %d consumables."]):format(MAX)) end
     return true
@@ -389,11 +407,13 @@ local function ConsTooltip(b)
     end
     Tip.Row(GameTooltip, L["Price each"], NS.FormatMoney(unit) .. (ah and "" or ("  |cff888888" .. L["vendor"] .. "|r")))
     if b.blocked then
-        Tip.Text(GameTooltip, b.blockWhy == "eating" and L["You are eating: a click does not use another one."]
+        Tip.Text(GameTooltip, b.blockWhy == "level" and (L["Requires level %d: usable from that level."]):format(F.ConsReqLevel(id))
+            or b.blockWhy == "eating" and L["You are eating: a click does not use another one."]
             or (L["Still active for more than %d min: a click does not use it again (Options > Buffs)."]):format(F.ConsGuardMin()),
             Tip.WARN)
     end
-    Tip.Hints(GameTooltip, b.blocked and L["Click: nothing while it is active"] or L["Click: use it"],
+    Tip.Hints(GameTooltip, b.blockWhy == "level" and L["Click: nothing yet (level)"]
+        or b.blocked and L["Click: nothing while it is active"] or L["Click: use it"],
         L["Right-click: remove from the consumables"])
     GameTooltip:Show()
 end
@@ -416,10 +436,11 @@ function F.ConsBindButton(b)
                 if not self.saidAt or now - self.saidAt > 2 then
                     self.saidAt = now
                     local _, link = SI.GetItemInfo(self.itemId)
-                    local msg = self.blockWhy == "eating" and L["%s: you are eating, not used again."]
+                    local msg = self.blockWhy == "level" and L["%s: requires level %d."]
+                        or self.blockWhy == "eating" and L["%s: you are eating, not used again."]
                         or self.blockWhy == "used" and L["%s: just used."]
                         or L["%s: still active (%s left), not used again."]
-                    NS.Loud(NS.Print, msg:format(link or ("item:" .. self.itemId), FmtLeft(self.blockLeft or 0)))
+                    NS.Loud(NS.Print, msg:format(link or ("item:" .. self.itemId), self.blockWhy == "level" and F.ConsReqLevel(self.itemId) or FmtLeft(self.blockLeft or 0)))
                 end
             elseif self.cdAtClick then
                 -- cooldownon volt (pl. masik elixir utan): nem hasznalta; a spiral mutatja, mikor lehet
@@ -468,8 +489,9 @@ function F.ConsUpdateButton(b)
     end
     ApplyGuard(b)
     local dimmed = st == "missing" or n == 0
+    if b.blockWhy == "level" then dimmed = true end
     if b.icon.SetDesaturated then b.icon:SetDesaturated(dimmed) end
-    if st == "missing" then b.icon:SetVertexColor(1, 0.45, 0.45) else b.icon:SetVertexColor(1, 1, 1) end
+    if st == "missing" and b.blockWhy ~= "level" then b.icon:SetVertexColor(1, 0.45, 0.45) else b.icon:SetVertexColor(1, 1, 1) end
     -- zarolva (meg sokaig tart / eszel): halvany ikon, az ido latszik
     b.icon:SetAlpha(b.blocked and 0.45 or 1)
     local cdStart, cdDur, cdLeft = F.ConsCooldown(id)
@@ -479,7 +501,9 @@ function F.ConsUpdateButton(b)
     end
     b.cdLeft = cdLeft
     if b.time then
-        if st == "active" then
+        if b.blockWhy == "level" then
+            b.time:SetText("|cff999999" .. (L["Lvl %d"]):format(F.ConsReqLevel(id)) .. "|r")
+        elseif st == "active" then
             local hex = left < 300 and S.HEX.WARN or S.HEX.GOOD
             b.time:SetText("|cff" .. hex .. FmtLeft(left) .. "|r")
         elseif st == "missing" and cdLeft > 0 then
@@ -566,13 +590,15 @@ local function PickBtn(i)
     p:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         pcall(GameTooltip.SetItemByID, GameTooltip, self.itemId)
-        S.Tip.Hints(GameTooltip, self.added and L["Click: remove from the consumables"] or L["Click: add to the consumables"])
+        if self.req then S.Tip.Text(GameTooltip, (L["Requires level %d"]):format(self.req), S.Tip.WARN) end
+        S.Tip.Hints(GameTooltip, self.added and L["Click: remove from the consumables"]
+            or self.req and L["Click: nothing yet (level)"] or L["Click: add to the consumables"])
         GameTooltip:Show()
     end)
     p:SetScript("OnLeave", function() GameTooltip:Hide() end)
     p:SetScript("OnClick", function(self)
         if InCombatLockdown() then return end
-        if self.added then F.ConsRemove(self.itemId) else F.ConsAdd(self.itemId) end
+        if self.added then F.ConsRemove(self.itemId) elseif not self.req then F.ConsAdd(self.itemId) end
         GameTooltip:Hide()
         F.ConsDrawPicker()
     end)
@@ -598,6 +624,10 @@ function F.ConsDrawPicker()
             i = i + 1
             local p = PickBtn(i)
             p.itemId, p.added = id, added
+            local high, req = F.ConsTooHigh(id)
+            p.req = high and req or nil
+            if p.tex.SetDesaturated then p.tex:SetDesaturated(high) end
+            p.tex:SetAlpha(high and 0.4 or 1)
             p.tex:SetTexture(SI.GetItemIcon(id) or "Interface\\Icons\\INV_Misc_QuestionMark")
             p.check:SetShown(added)
             p:ClearAllPoints()
@@ -677,6 +707,7 @@ ev:RegisterEvent("PLAYER_ENTERING_WORLD")
 ev:RegisterEvent("BAG_UPDATE_DELAYED")
 ev:RegisterEvent("PLAYER_REGEN_DISABLED")
 ev:RegisterEvent("BAG_UPDATE_COOLDOWN")
+ev:RegisterEvent("PLAYER_LEVEL_UP")
 ev:RegisterEvent("SPELL_UPDATE_COOLDOWN")
 pcall(ev.RegisterUnitEvent, ev, "UNIT_SPELLCAST_SUCCEEDED", "player")
 pcall(ev.RegisterUnitEvent, ev, "UNIT_AURA", "player")
@@ -694,6 +725,13 @@ ev:SetScript("OnEvent", function(_, event, a1)
         if a1 == "player" and not InCombatLockdown() then
             F.RefreshCons(true)
         end
+    elseif event == "PLAYER_LEVEL_UP" then
+        -- az uj szinttol hasznalhato consumable-ok: kattinthatok, hianyzonak szamitanak (UnitLevel kesik)
+        C_Timer.After(0.5, function()
+            F.RefreshCons(true)
+            if NS.RebuildBuffBar then NS.RebuildBuffBar() end
+            if F.ConsDrawPicker then F.ConsDrawPicker() end
+        end)
     elseif event == "BAG_UPDATE_COOLDOWN" or event == "SPELL_UPDATE_COOLDOWN" then
         if NS.RefreshConsRow then NS.RefreshConsRow() end
     elseif event == "PLAYER_REGEN_DISABLED" then
