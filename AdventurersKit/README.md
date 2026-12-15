@@ -60,7 +60,7 @@ With no quest selected, the panel suggests what to do next:
 ### Quests to pick up nearby
 When a quest you can pick up is within ~300 yards, a popup appears at the top center of the screen. It shows the quest level, colored by difficulty, and the distance, e.g. `[32] Some Quest 250 yd`. Click it to get a marker (TomTom arrow) on the quest giver. Each quest pops up only once per session, and hovering keeps it open.
 
-Only quests between your level minus 2 and plus 10 are shown; this range also applies to the "Pick up nearby" list. Change the range or turn the popup off on the Panel tab. The length is a rough estimate, because Questie's data has no counts: about 8 kills per mob objective, 6 items per loot objective (with the drop rate), about 1 min for talk or delivery quests, all scaled by your kill pace.
+Only quests between your level minus 2 and plus 10 are shown; this range also applies to the "Pick up nearby" list. Change the range or turn the popup off on the Panel tab.
 
 ### City mode
 In a city or an inn (where you get rested XP), quests don't pop up one by one. When you arrive, a single list shows every quest you can pick up within ~600 yards, up to 12. Each row has the level, the name and the distance, and a click puts a TomTom marker on the quest giver. The list refreshes while you walk around, and quests you have picked up drop off it. It closes when you leave; X hides it until the next city. The town icon on the quest panel (or `/ak city`) opens and closes it anywhere. In city mode the panel hides the Progress / Time left / Pace boxes. Options > City list turns it off, or stops it opening by itself in towns ("Open automatically in towns").
